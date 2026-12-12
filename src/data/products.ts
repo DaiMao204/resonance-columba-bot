@@ -9,9 +9,10 @@ export var product = []
 
 export var PRODUCT_UNLOCK_CONDITIONS: ProductUnlockConditions = goodsUnlockConditions;
 
-const pdts: Product[] = Object.values(pdtData) as Product[];
+// 商会接口按上游顺序从 1 编号。本地商品表还包含仅在官方行情出现的商品。
+export const COLUMBA_PRODUCTS: Product[] = Object.values(pdtData) as Product[];
 
-export var PRODUCTS: Product[] = pdts;
+export var PRODUCTS: Product[] = COLUMBA_PRODUCTS;
 
 export function products_set (pdtData, goodsUnlockConditions){
   const pdts: Product[] = Object.values(pdtData) as Product[];

@@ -19,6 +19,7 @@ const source = buildSync({
   logLevel: 'silent',
 }).outputFiles[0].text;
 const OFFICIAL_URL = 'https://reso-online-ddos.soli-reso.com/get_server_trade/';
+const COLUMBA_URL = 'https://www.resonance-columba.com/api/get-prices';
 const STEAM_URL = 'https://jp-prd-rzns.gameduchy.com/get_server_trade/';
 const INITIAL_TIME = 1789538817407;
 const STALE_NOTICE = /过期|滞后|未刷新|未更新|旧数据|旧行情/;
@@ -126,7 +127,7 @@ function makeHarness(responses = [], overrides = {}) {
       if (name === 'axios') return {
         get: async (url, options) => {
           requests.push({ url, options });
-          assert.ok([OFFICIAL_URL, ...(config.SteamOpen ? [STEAM_URL] : [])].includes(url));
+          assert.ok([config.DataUrl, ...(config.SteamOpen ? [STEAM_URL] : [])].includes(url));
           assert.ok(queue.length, 'An unexpected HTTP request exhausted the fixture queue');
           let response = queue.shift();
           if (typeof response === 'function') response = await response(now);
@@ -353,6 +354,46 @@ test('a calculation failure after accepting valid quotes restores the entire pre
   assert.equal(harness.notices.length, noticeCount);
   assert.ok([...harness.timers.values()].some((timer) =>
     timer.callback.name === 'get_price' && timer.delay === 60000));
+});
+
+test('Columba IDs use the upstream catalog even when the official catalog has extra products', async () => {
+  const quote = (v, p) => ({ t: 1, ti: INITIAL_TIME / 1000 - 1, v, p });
+  // The December Columba snapshot has 229 IDs. The official feed also lists 飞弹.
+  const data = Object.fromEntries(Array.from({ length: 229 }, (_, i) => [i + 1, {}]));
+  data[1] = { b: { 1: quote(90, 3027) }, s: { 17: quote(100, 4069) } };
+  data[182] = {
+    b: { 17: quote(95, 4929) },
+    s: { 1: quote(92, 5918), 15: quote(100), 16: quote(100), 21: quote(95, 7294) },
+  };
+  data[183] = { b: { 17: quote(100) }, s: { 1: quote(100) } };
+  const harness = makeHarness([{ data }], { DataUrl: COLUMBA_URL });
+  await harness.start();
+  const market = harness.plugin.responseData;
+  assert.equal(market.发动机.buy.修格里城.price, 3027);
+  assert.equal(market.全合成基础油.buy.塔图站.price, 4929);
+  assert.equal(market.全合成基础油.sell.岚心城.price, 7056);
+  assert.equal(market.全合成基础油.sell.栖羽站.price, 6900);
+  assert.deepEqual(Object.keys(market.全合成基础油.sell).sort(), ['修格里城', '岚心城', '栖羽站']);
+  assert.equal(market.石油.buy.塔图站.price, 1518);
+  assert.equal(market.石油.sell.修格里城.price, 2110);
+});
+
+test('Steam resolves current oil and souvenir names for item lookup', async () => {
+  const time = INITIAL_TIME / 1000 - 1;
+  const data = steamSnapshot(time);
+  const quote = (price) => ({ base_price: price, price, trend: 1, ti: time });
+  data.server_trade.全合成基油 = {
+    buy: { タトル駅: quote(5188) }, sell: { シュグリシティ: quote(6433) },
+  };
+  data.server_trade.有楽町記念バッジ = {
+    buy: { 黒月有楽町: quote(231) }, sell: { シュグリシティ: quote(337) },
+  };
+  const harness = makeHarness([data], STEAM_CONFIG);
+  await harness.start();
+  const market = harness.plugin.responseDataSteam;
+  assert.equal(market.全合成基础油.buy.塔图站.price, 5188);
+  assert.equal(market.游乐城纪念徽章.buy.黑月游乐城.price, 231);
+  assert.match(await harness.message('时价全合成基础油', 'test-steam-group'), /查询到商品全合成基础油/);
 });
 
 test('时价雪金 matches the sell-only crafted item 雪金锦袍', async () => {

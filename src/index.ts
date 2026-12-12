@@ -11,11 +11,10 @@ import { BotConfig, BotConfigNoReturnBargain, BotConfigSteam, BotConfigNoReturnB
 import { CITIES,CITIESSTEAM,CITY_BELONGS_TO } from './data/cicies';
 import { OnegraphRecommendations,OnegraphBuyCombinationStats,OnegraphTopProfit,OnegraphTopProfitItem,OnegraphTopProfitSortedBy } from './interfaces/route-page';
 import { replaceKeysAndValues,items_chinese,items_japanese,citys_chinese,citys_japanese } from './data/translate';
-import { PRODUCTS } from './data/products';
+import { COLUMBA_PRODUCTS, PRODUCTS } from './data/products';
 import { updata_columba_data } from './data/get-data';
 import { cityItems_set } from './data/cicies';
 import { toSimplified } from './utils/chinese';
-import { it } from 'node:test';
 import { findFatigue } from './data/fatigue';
 import { PRESTIGES } from './data/prestige';
 
@@ -1681,7 +1680,7 @@ async function refreshOfficialMarket(generation: number, checkpoint: () => void)
     if (marketDisposed || generation !== marketGeneration) return;
     checkpoint();
     data = response.data.data;
-    if (Object.keys(data).length != PRODUCTS.length) {
+    if (Object.keys(data).length !== COLUMBA_PRODUCTS.length) {
       if (updataNum == 0) {
         errorNum = 0;
       }

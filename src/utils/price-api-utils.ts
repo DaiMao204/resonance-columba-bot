@@ -1,63 +1,47 @@
-import { CityName } from "../data/cicies";
+import { CITIES as COLUMBA_CITIES } from "resonance-data-columba/dist/columbabuild";
 import { products_default } from "../data/data";
-import { PRODUCTS } from "../data/products";
+import { COLUMBA_PRODUCTS } from "../data/products";
 import { cityList } from "../data/cicies";
-import {
-  FireStoreProductCityPrice,
-  FirestoreProducts,
+import type {
   GetPricesProduct,
-  GetPricesProductCityPrice,
   GetPricesProductPrice,
   GetPricesProducts,
-  LbGetPricesProduct,
   LbGetPricesProductCityPrice,
-  LbGetPricesProductPrice,
   LbGetPricesProducts,
   NewGetPricesProducts,
   NewGetPricesProductCityPrice,
-  NewGetPricesProductPrice,
-  NewGetPricesProduct
-  
 } from "../interfaces/get-prices";
 
 export const convertFirebaseDataToGetPricesData = (data: LbGetPricesProducts, cityNames = cityList): GetPricesProducts => {
   const responseData: GetPricesProducts = {};
-  for (const pdtName in data) {
-    const pdt = data[pdtName];
+  for (const productId in data) {
+    const product = COLUMBA_PRODUCTS[+productId - 1];
+    if (!product) throw new Error(`未知的商会商品编号：${productId}`);
+    const pdt = data[productId];
     const pdtData: GetPricesProduct = {};
     for (const type in pdt) {
       const typeData: GetPricesProductPrice = {};
-      for (const city in pdt[type]) {
-        const cityData: LbGetPricesProductCityPrice = pdt[type][city];
+      const basePrices = type === "b" ? product.buyPrices : product.sellPrices;
+      for (const cityId in pdt[type]) {
+        const city = COLUMBA_CITIES[+cityId - 1];
+        if (!cityNames.includes(city)) continue;
+        const cityData: LbGetPricesProductCityPrice = pdt[type][cityId];
         let price = cityData.p;
-        // no price in data, calculate it with base price and variation
-        if (!price) {
-          price = calculatePrice(pdtName, city as CityName, type as "b" | "s", cityData.v) ?? undefined;
+        const basePrice = basePrices?.[city];
+        if (!price && basePrice) {
+          price = Math.round((basePrice * cityData.v) / 100);
         }
-        //console.log(cityData)
-        typeData[cityNames[+city - 1]] = {
+        typeData[city] = {
           trend: cityData.t === 0 ? "down" : "up",
           variation: cityData.v,
           time: cityData.ti,
           price,
-        }
-        //console.log(typeData[city])
+        };
       }
-      if (type == "b"){
-        pdtData["buy"] = typeData;
-      }
-      else{
-        pdtData["sell"] = typeData;
-      }
+      pdtData[type === "b" ? "buy" : "sell"] = typeData;
     }
-    //console.log(pdtData)
-    //console.log(pdtName)
-    //console.log(pdtData)
-    //console.log(PRODUCTS[+pdtName - 1])
-    responseData[PRODUCTS[+pdtName - 1].name] = pdtData;
+    responseData[product.name] = pdtData;
   }
-  //console.log(responseData)
-
   return responseData;
 };
 
@@ -117,21 +101,4 @@ export const convertFirebaseDataToGetPricesDataNew = (data: NewGetPricesProducts
     responseData2[pdtName] = pdtData2;
   }
   return responseData2;
-};
-
-
-const calculatePrice = (pdtName: string, city: CityName, type: "b" | "s", variation: number): number | null => {
-  const pdtInfo = PRODUCTS.find((p) => p.name === pdtName);
-  let basePrice: number | null = 0;
-  if (pdtInfo) {
-    if (type === "b") {
-      basePrice = pdtInfo.buyPrices[city];
-    } else {
-      basePrice = pdtInfo.sellPrices[city];
-    }
-  }
-  if (basePrice) {
-    return Math.round((basePrice * variation) / 100);
-  }
-  return null;
 };

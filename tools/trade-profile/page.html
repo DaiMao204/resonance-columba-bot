@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>列车长跑商档案 · 雷索纳斯</title>
 <style>
 *{box-sizing:border-box}
@@ -35,30 +35,68 @@ details[open]>summary:after{content:'－'}
 summary span{color:var(--green);font:600 13px/1 monospace}
 details>div{padding:0 20px 20px}
 .grid,.roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.basic{grid-template-columns:repeat(3,minmax(0,1fr))}
+.basic>div{display:grid;grid-template-rows:auto 1fr auto;gap:4px;min-width:0}
+.basic small{font-size:13px;line-height:1.5;text-wrap:balance}
+.basic+.check{margin-top:6px}
+.investment{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600}
+.investment input{width:90px;font-weight:400}
+.haggle-preview{background:var(--pale);border-radius:10px;padding:12px 14px;margin-top:12px}
+.haggle-preview select{width:auto;max-width:100%}
+.haggle-preview p{margin:6px 0 0;font-size:14px}
+#presets .row{min-height:31px}
+#undoPreset{padding:3px 8px;font-size:13px}
+.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.presets button{position:relative;padding:14px 3px 11px;font-size:16px;line-height:1.45;border-radius:10px}
+.presets button:disabled{color:#768480;background:#f6f8f7;border-color:var(--line);cursor:default}
+.presets button:disabled small{min-height:1.45em}
+.presets svg{display:block;margin:0 auto 5px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.presets small{display:block;margin-top:3px;font-weight:400;font-size:13px}
+.presets button[aria-pressed=true]{background:var(--pale);border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.presets button[aria-pressed=true]:after{content:'✓';position:absolute;right:9px;top:5px;font-size:14px}
+#presets p{margin:10px 0 0}
 #notice:not(:empty){background:var(--pale);padding:12px;border-radius:8px;margin-top:14px;white-space:pre-line}
 .master,.item,.role{border-top:1px solid var(--line);padding:12px 0}
 .master .row:first-child{justify-content:space-between}.master input[type=number]{width:106px}
+#roleDefaults{word-break:keep-all;overflow-wrap:break-word}
 .roles{gap:0 20px}.role{display:flex;align-items:center;justify-content:space-between;gap:4px}
 .role select{width:87px}.item{display:grid;grid-template-columns:minmax(0,1fr) 90px 80px 100px;align-items:center;gap:8px}
 .item label{font-size:13px;gap:2px}.item select,.item input{padding:7px 5px}
+.item .always-open{justify-self:center;font-size:13px;color:var(--green);background:var(--pale);border-radius:12px;padding:2px 12px}
 .item .use{font-size:13px;display:block;padding:4px;margin-top:4px}
 aside{position:sticky;top:20px}dl{margin:8px 0 18px}dl>div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px dashed var(--line);padding:9px 0}dd{margin:0;font-weight:600}
-#generate{width:100%;padding:12px 6px}aside p{margin:12px 0 0}
+#generate{width:100%;padding:12px 6px}
 dialog{color:var(--ink);width:min(94%,520px)}dialog::backdrop{background:#102c35a8}
+.sources{display:flex;gap:4px;background:var(--pale);border-radius:10px;padding:4px;margin:14px 0}
+.sources button{flex:1;background:transparent;border-color:transparent}
+.sources button[aria-pressed=true]{background:white;border-color:var(--line)}
+.sources button:disabled{color:var(--muted);opacity:.65;cursor:default}
+#columbaDialog code{overflow-wrap:anywhere;color:var(--green)}
+#columbaStatus:not(:empty){color:#98441d}
 textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monospace}
 [hidden]{display:none!important}
 @media(max-width:800px){
+  html{scroll-padding-bottom:calc(90px + env(safe-area-inset-bottom))}
   main{display:block;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
   aside{position:fixed;inset:auto 0 0;display:flex;align-items:center;gap:12px;border-radius:0;padding:12px 4% calc(12px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #1731390a}
-  aside h2,aside p,dl>div:nth-child(n+3){display:none}
+  aside h2,dl>div:nth-child(n+3){display:none}
   dl{margin:0;flex:1}dl>div{padding:0;border:none}#generate{width:49%}
-  header .wrap{padding:20px 0 16px}section,summary{padding:15px}details>div{padding:0 15px 14px}
+  header .wrap{padding:20px 0 16px}header p{text-wrap:balance}section,summary{padding:15px}details>div{padding:0 15px 14px}
 }
 @media(max-width:540px){
+  .grid.cargo-settings{grid-template-columns:1fr;gap:14px}
+  .import-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #choose{grid-column:1/-1}
+  .presets{gap:6px}.presets button{padding:11px 1px 9px;font-size:clamp(13px,3.8vw,15px)}
+  .presets small{font-size:12px;letter-spacing:-.02em}
   .roles{grid-template-columns:1fr}.role{padding:7px 0}
-  .item{grid-template-columns:1.1fr 1fr 1fr}.item>div{grid-column:1/-1}
+  .item{grid-template-columns:1.1fr .9fr 1.15fr}.item>div:first-child{grid-column:1/-1}
   .item .use{display:inline-block;margin:0 0 0 6px}
-  .grid{gap:10px}summary{font-size:16px}
+  .grid{gap:10px}.basic{grid-template-columns:repeat(2,minmax(0,1fr))}.basic>:first-child{grid-column:1/-1}
+  summary{font-size:16px}
+}
+@media(max-width:350px){
+  summary{font-size:15px;gap:6px}
 }
 </style>
 </head>
@@ -67,35 +105,68 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
   <div class="kicker">
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <rect x="5" y="2" width="16" height="18" rx="4"/><path d="M6 6h14M6 13h14M13 6v7M9 20l-4 4M17 20l4 4M8 23h10M9 16.5h.5M16 16.5h.5"/>
-    </svg> 雷索纳斯 · 官服双城
+    </svg> 雷索纳斯 · 国服
   </div>
   <h1>列车长跑商档案</h1>
-  <p>先填货仓和大多数城市的声望。哪座城等级不同，再单独改。填好后回到给你开通权限的 QQ 群使用，只有跑商管理员能私聊导入。</p>
+  <p>按需填写设置，越详细的设置就能提供越准确的跑商路径</p>
 </div></header>
 <main class="wrap">
 <div>
+  <section id="presets" aria-labelledby="presetsTitle">
+    <div class="row"><h2 id="presetsTitle">快速预设</h2><button type="button" id="undoPreset" class="right" hidden>撤销预设</button></div>
+    <div class="presets">
+      <button type="button" data-preset="beginner" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6C12 9 15 5 22 4c0 6-3 10-10 10ZM12 17C5 17 2 14 2 8c6 0 10 3 10 9ZM6 21h12"/></svg>
+        刚入坑<small></small>
+      </button>
+      <button type="button" data-preset="regular" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="16" rx="4"/><path d="M4 6h16M4 12h16M12 6v6M8 15h.5M15.5 15h.5M8 18l-4 4M16 18l4 4M7 21h10"/></svg>
+        玩了一段时间<small></small>
+      </button>
+      <button type="button" data-preset="graduate" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2v2q0 5 5 5M18 5h4v2q0 5-5 5M12 14v4M9 18h6l2 3H7Z"/></svg>
+        毕业玩家<small></small>
+      </button>
+    </div>
+    <div role="status">
+      <p data-for="">选一档填入表单，再按自己的账号调整。机器人里的档案不会变。</p>
+      <p data-for="beginner" hidden>主线 1-10 后，先跑修格里城、七号自由港和曼德矿场。贸易 1 级，声望 0 级，乘员全0振，不用书，只买常驻商品。</p>
+      <p data-for="graduate" hidden>沿用「当前行情」的默认配置。站点和商品全开，满声望、满共振，不计交易品投资加成。</p>
+    </div>
+  </section>
   <section>
-    <div class="row"><h2>载入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
-    <p>第一次填可以跳过。想改旧档案，发「跑商导出」，按提示操作，再把机器人的回复粘贴到这里。发到群里的档案码，群友也能读。</p>
-    <p>用 MaaResonance 的话，也可以选 config/accounts 下的账号 JSON。文件只在本机读取，档案码里没有游戏 UID。关掉网页后，这里不会保留你的设置。</p>
-    <div class="row">
+    <div class="row"><h2>导入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
+    <p>方案一 使用MaaResonance扫描过账号数据后，可在config/accounts找到账号对应JSON，导入读取即可。</p>
+    <p>方案二 向波克士发送指令 跑商导出 然后将其回复的内容复制粘贴进来即可</p>
+    <p>方案三 在科伦巴商会填过设置的，可以用同步 ID 或本地配置导入。</p>
+    <div class="row import-actions">
       <input type="file" accept=".json,application/json" id="file" hidden>
-      <button type="button" id="choose">读取 Maa 账号 JSON</button>
-      <button type="button" id="paste">粘贴档案码</button>
+      <button type="button" id="choose">读取Maa账号JSON</button>
+      <button type="button" id="paste">档案码导入</button>
+      <button type="button" id="columba">科伦巴导入</button>
     </div>
     <noscript>这个表单需要 JavaScript。请在浏览器里启用 JavaScript 后重新打开。</noscript>
     <div id="notice" role="status"></div>
   </section>
   <form id="profile" novalidate autocomplete="off">
     <details open><summary><span>01</span>基础设置</summary><div>
-      <div class="grid">
-        <label>可用仓容<input type="number" id="maxLot" min="1" max="9999" inputmode="numeric" required></label>
-        <label>往返用书上限<input type="number" id="maxRestock" min="0" max="10" inputmode="numeric" required></label>
-        <label>默认声望等级<input type="number" id="defaultPrestige" min="1" max="20" inputmode="numeric" required></label>
-        <label>全局加购 (%)<input type="number" id="globalBonus" min="0" max="60" inputmode="numeric" required></label>
+      <div class="grid basic cargo-settings">
+        <div>
+          <label for="maxLot">货仓容量</label>
+          <small id="maxLotHint">列车当前可装载的货物数量</small>
+          <input type="number" id="maxLot" aria-describedby="maxLotHint" min="1" max="9999" inputmode="numeric" required>
+        </div>
+        <div>
+          <label for="maxRestock">往返用书上限</label>
+          <small id="maxRestockHint">来回最多使用的进货书数量</small>
+          <input type="number" id="maxRestock" aria-describedby="maxRestockHint" min="0" max="10" inputmode="numeric" required>
+        </div>
+        <div>
+          <label for="defaultPrestige">默认声望等级</label>
+          <small id="defaultPrestigeHint">没有单独配置的城市的默认声望等级</small>
+          <input type="number" id="defaultPrestige" aria-describedby="defaultPrestigeHint" min="0" max="20" inputmode="numeric" required>
+        </div>
       </div>
-      <p>声望填 1～20 级。用书上限是去程和回程的总数，不用书就填 0。</p>
-      <p>全局加购只填所有交易站都有的加成（0～60%）。声望、乘员和单品投资会另算，别重复加。</p>
       <label class="check"><input id="redTea" type="checkbox">启用「红茶战争」活动</label>
     </div></details>
     <details><summary><span>02</span>城市声望与可去站点</summary><div>
@@ -104,8 +175,8 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
       <div id="cities"></div>
     </div></details>
     <details><summary><span>03</span>乘员共振</summary><div>
-      <label class="check"><input type="checkbox" id="maxRoles">未单独设置的乘员按满共振算</label>
-      <p>不勾选时默认 0 级。已有的乘员选实际共振等级，没抽到的选 0 级。</p>
+      <label class="check"><input type="checkbox" id="maxRoles" aria-describedby="roleDefaults">未单独设置的乘员按满共振算</label>
+      <p id="roleDefaults">勾选后默认全5振（已拥有） 不勾选时默认0振（未拥有）</p>
       <div class="row">
         <input type="search" id="search" placeholder="搜索乘员" aria-label="搜索乘员">
         <label class="check"><input type="checkbox" id="editedOnly">只看填过的乘员</label>
@@ -114,19 +185,32 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
       <div id="roles" class="roles"></div>
       <p id="noRoles" hidden>没找到乘员，试试换个关键词或取消筛选。</p>
     </div></details>
-    <details><summary><span>04</span>商品解锁、投资与实测货量</summary><div>
-      <label class="check"><input type="checkbox" id="allUnlocked">默认所有商品都已解锁</label>
-      <p>不勾选就沿用机器人的公共解锁设置。单独填过的商品以你填的为准。同一种货在不同站要分开填。</p>
-      <p>投资填 0～20 级，目前按每级多买 5% 估算。</p>
-      <p>还没买货、没用书时，一批能买多少，实测量就填多少。填了就用这个数，不再叠加加购。拿不准就留空，让机器人估算。</p>
+    <details><summary><span>04</span>商品解锁、投资等级与实际可购入量</summary><div>
+      <label class="investment">全交易所进货量提升 (%)<input type="number" id="globalBonus" min="0" max="56" inputmode="numeric" aria-describedby="investmentHint" required></label>
+      <p id="investmentHint">在「交易品投资」里查看「全交易所进货量提升」。显示 3% 就填 3，没投过填 0。声望、乘员和单品投资的加成会单独计算。</p>
+      <label class="check"><input type="checkbox" id="allUnlocked" aria-describedby="unlockHint">默认所有商品都已解锁</label>
+      <p id="unlockHint">勾选后默认所有商品均解锁。不勾选按照具体配置读取</p>
+      <p>单品投资可填 0～20 级。每升 1 级，本站该商品的基础进货量增加 5%，满级增加 100%。</p>
       <label>交易站<select id="station"></select></label>
+      <p id="tatuInvestment" hidden>塔图站的分类和产线加成暂未计入，有加成的商品请填「实际可购买量」。</p>
       <div id="items"></div>
     </div></details>
-    <details><summary><span>05</span>议价设置</summary><div class="grid">
-      <label>砍价幅度 (%)<input type="number" id="bargainPercent" min="0" max="100" inputmode="numeric" required></label>
-      <label>砍价疲劳<input type="number" id="bargainFatigue" min="0" max="100" inputmode="numeric" required></label>
-      <label>抬价幅度 (%)<input type="number" id="raisePercent" min="0" max="100" inputmode="numeric" required></label>
-      <label>抬价疲劳<input type="number" id="raiseFatigue" min="0" max="100" inputmode="numeric" required></label>
+    <details><summary><span>05</span>议价设置</summary><div>
+      <div class="grid basic">
+        <label>贸易等级<input type="number" id="tradeLevel" min="1" max="80" inputmode="numeric" required></label>
+        <label>砍价目标 (%)<input type="number" id="bargainPercent" min="0" max="20" step="0.1" inputmode="decimal" required></label>
+        <label>抬价目标 (%)<input type="number" id="raisePercent" min="0" max="20" step="0.1" inputmode="decimal" required></label>
+      </div>
+      <p>贸易等级填 1～80 级。目标填 0～20%，填 0 就跳过。行情里写的是最多尝试几次，失败也算一次，提前达到目标就停。</p>
+      <div class="haggle-preview">
+        <label class="investment">查看本站议价效果<select id="haggleStation"></select></label>
+        <div aria-live="polite">
+          <p id="buyEffect"></p>
+          <p id="sellEffect"></p>
+          <p id="costEffect"></p>
+        </div>
+      </div>
+      <p>按常驻乘员共振和城市声望计算，不含新号保底、皮肤、饮品和临时加成。</p>
     </div></details>
   </form>
 </div>
@@ -140,9 +224,31 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
     <div><dt>已填商品</dt><dd id="countItems"></dd></div>
   </dl>
   <button type="submit" form="profile" id="generate" class="primary">生成 QQ 导入指令</button>
-  <p>发到群里的档案码会公开你的跑商设置。想只改几项，也可以在群里发「跑商帮助」，直接用指令改。</p>
 </aside>
 </main>
+<dialog id="columbaDialog" aria-labelledby="columbaTitle">
+  <h2 id="columbaTitle">从科伦巴商会导入</h2>
+  <div class="sources" role="group" aria-label="选择导入方式">
+    <button type="button" id="byId" aria-pressed="true" aria-controls="fromId">同步 ID</button>
+    <button type="button" id="byLocal" aria-pressed="false" aria-controls="fromLocal">本地配置</button>
+  </div>
+  <div id="fromId">
+    <p>在科伦巴「个性化设置」底部找到「数据同步」，点「复制ID」。刚改过设置的话，记得先在那边上传。</p>
+    <label>科伦巴同步 ID<input id="columbaId" placeholder="粘贴 21 位同步 ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <p>本站会用这个 ID 向科伦巴下载设置，仅读取这一次。ID 不会写进 QQ 指令，请勿发到群里。</p>
+  </div>
+  <div id="fromLocal" hidden>
+    <p id="offlineNote" hidden>离线版可粘贴配置。用同步 ID 下载，请打开机器人发的网页。</p>
+    <p>在保存过设置的电脑浏览器中打开科伦巴路线页，按 F12，依次选「应用」→「本地存储」→ 科伦巴网址，复制 <code>playerConfig</code> 的值。</p>
+    <label>本地配置<textarea id="columbaLocal" rows="4" placeholder="粘贴完整的 JSON" maxlength="262144" autocomplete="off" spellcheck="false"></textarea></label>
+    <p>只在本页读取。原文可能带有同步 ID，请勿发到群里。</p>
+  </div>
+  <p role="status" id="columbaStatus"></p>
+  <div class="row">
+    <button type="button" id="columbaClose">取消</button>
+    <button type="button" id="columbaImport" class="right primary">下载并填入</button>
+  </div>
+</dialog>
 <dialog id="codeDialog" aria-labelledby="codeTitle">
   <h2 id="codeTitle"></h2>
   <p id="hint"></p>

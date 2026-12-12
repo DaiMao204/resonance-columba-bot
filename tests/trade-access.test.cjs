@@ -52,13 +52,28 @@ async function setup(t, useDatabase = true) {
   return { send, manage, rows, reload }
 }
 
+test('管理员在群聊和私聊查看同一份跑商权限说明，不显示当前群号', async t => {
+  const { manage } = await setup(t)
+  const reply = await manage('跑商权限')
+  assert.equal(await manage('跑商权限', direct), reply)
+  assert.equal(await manage('跑商权限 帮助'), reply)
+  assert.doesNotMatch(reply, new RegExp(groupA))
+  assert.deepEqual(reply.split('\n').slice(2), [
+    '跑商授权 群号 QQ号',
+    '跑商撤销 群号 QQ号',
+    '跑商权限 查询 QQ号',
+    '跑商名单',
+    '（仅私聊）跑商权限 群列表',
+  ])
+})
+
 test('personal commands default to denied and only the OneBot administrator can grant access', async t => {
   const { send, manage, rows } = await setup(t)
   for (const command of ['跑商权限', '跑商授权', '跑商撤销']) assert.ok(isPersonalTradeMessage(command))
   assert.match(await manage('跑商权限'), /授权/)
   for (const command of [
     '跑商设置 仓700', '我的行情', '我的详细行情', '跑商档案', '跑商导出', '跑商重置 确认',
-    '跑商1', '跑商2', '跑商3', '跑商导入 R1.bad', '跑商帮助', '跑商档案帮助 4', '跑商help',
+    '跑商导入 R1.bad', '跑商导入 确认', '跑商配置帮助', '跑商配置帮助 8', '跑商帮助', '跑商档案帮助 4', '跑商help',
     '跑商配置', '跑商投资', '跑商解锁', '跑商商品 7港', '跑商乘员 7港', '跑商共振', '跑商排除', '跑商货量',
   ]) {
     assert.match(await send(command), denied, command)
@@ -108,6 +123,32 @@ test('group permissions are isolated and never allow players into private chat',
   assert.match(await send('跑商档案'), /735仓/)
 })
 
+test('管理员私聊和授权群收到相同的配置说明，玩家在原群预览并确认导入', async t => {
+  const { send, manage, rows } = await setup(t)
+  const reply = await manage('跑商配置', direct)
+  assert.equal(reply.split('\n').length, 4)
+  assert.doesNotMatch(reply, /私聊/)
+  assert.equal(await manage('跑商配置'), reply)
+  await manage('跑商授权 ' + player)
+  assert.equal(await send('跑商配置'), reply)
+  await manage('跑商设置 仓712')
+  const command = await manage('跑商导出', direct)
+  assert.match(command, code)
+  const personalized = reply.replace('trade-profile.html', 'trade-profile.html#profile=' + command.split(' ')[1])
+  assert.equal(await manage('跑商配置', direct), personalized)
+  assert.equal(await manage('跑商配置'), personalized)
+  assert.match(await send(command, player, groupB), denied)
+  assert.match(await send(command), /预览.*尚未保存[\s\S]*712[\s\S]*跑商导入 确认/)
+  assert.equal(await send('跑商配置'), reply)
+  assert.equal((await rows()).length, 1)
+  assert.match(await send('跑商导入 确认'), /已导入/)
+  assert.match(await send('跑商档案'), /712仓/)
+  assert.equal(await send('跑商配置'), personalized)
+  await manage('跑商撤销 ' + player)
+  assert.match(await send('跑商配置'), denied)
+  assert.doesNotMatch(await send('跑商配置'), /#profile=/)
+})
+
 test('a group export requires consent and revocation cancels earlier destructive confirmations', async t => {
   const { send, manage, rows } = await setup(t)
   async function regrant() {
@@ -154,7 +195,9 @@ test('管理员在群聊和私聊均可用，群内管理不能操作其他群�
   const { send, manage } = await setup(t)
   assert.match(await manage('跑商设置 仓771', direct), /已保存/)
   assert.match(await manage('跑商档案', groupB), /771仓/)
-  assert.match(await manage('跑商帮助', direct), /跑商权限/)
+  const help = await manage('跑商配置帮助', direct)
+  assert.match(help, /^跑商配置帮助\n/)
+  assert.doesNotMatch(help, /跑商权限/)
   assert.match(await manage('跑商撤销 ' + admin), /不能撤销/)
   assert.match(await manage('跑商权限 群列表'), /私聊/)
   for (const target of [groupB + ' ' + player, h.at(player) + ' ' + h.at(other), h('at', { type: 'all' }), '0', '-1', 'abc']) {
@@ -165,11 +208,13 @@ test('管理员在群聊和私聊均可用，群内管理不能操作其他群�
   assert.match(await manage('跑商授权 ' + h('at', { id: player, name: '昵称 有空格' })), /已授权/)
   assert.match(await manage('跑商授权 ' + player), /已授权/)
   assert.equal((await manage('跑商名单')).split(player).length, 2)
-  for (const message of ['我的行情', '跑商配置', '跑商帮助', '跑商帮助 1', '跑商帮助 7', '跑商导入']) {
+  assert.equal(await send('跑商配置帮助'), help)
+  for (const message of ['我的行情', '跑商配置', '跑商帮助', '跑商配置帮助 1', '跑商帮助 7', '跑商配置帮助 8', '跑商导入']) {
     assert.doesNotMatch(await send(message), /私聊|跑商权限/)
   }
   assert.match(await manage('跑商撤销 ' + h.at(player)), /已撤销/)
   assert.match(await send('跑商帮助'), denied)
+  assert.match(await send('跑商配置帮助'), denied)
 })
 
 test('名单独立分页，授权和撤销与玩家同时发来的指令按顺序生效', async t => {

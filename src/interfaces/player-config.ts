@@ -23,7 +23,7 @@ const defaultSteamRoles = buildConfiguredRoles(resonanceskills_default_steam, ro
 
 export var BotConfig:PlayerConfig = {
   maxLot: 1136,
-  tradeLevel: 75,
+  tradeLevel: 80,
   bargain: {
     bargainPercent: 20,
     raisePercent: 20,
@@ -58,7 +58,8 @@ export var BotConfig:PlayerConfig = {
   },
   roles: defaultRoles,
   onegraph: {
-    maxRestock: 4,
+    // 国服公共行情一直比较 1～6 书，毕业预设共用这个上限。
+    maxRestock: 6,
     goAndReturn: true,
     showFatigue: true,
     showGeneralProfitIndex: true,
@@ -125,7 +126,7 @@ export var BotConfig:PlayerConfig = {
 
 export var BotConfigNoReturnBargain:PlayerConfig = {
   maxLot: 1136,
-  tradeLevel: 75,
+  tradeLevel: BotConfig.tradeLevel,
   bargain: {
     bargainPercent: 20,
     raisePercent: 20,
@@ -160,7 +161,7 @@ export var BotConfigNoReturnBargain:PlayerConfig = {
   },
   roles: defaultRoles,
   onegraph: {
-    maxRestock: 4,
+    maxRestock: BotConfig.onegraph.maxRestock,
     goAndReturn: true,
     showFatigue: true,
     showGeneralProfitIndex: true,

@@ -34,6 +34,16 @@ export const calculateGeneralProfitIndex = (profit: number, fatigue: number, res
   return Math.round(index);
 };
 
+// 公共和个人双城行情共用路线行。综合参考利润沿用公共行情的综合指数。
+export function formatRoundTripLine(route: {
+  fromCity: string, toCity: string, fromCityRestock: number, toCityRestock: number,
+  generalProfitIndex: number, Bargain: string,
+}, short = false) {
+  const { fromCity, toCity, fromCityRestock: go, toCityRestock: back, generalProfitIndex, Bargain } = route;
+  const label = short ? "书" : "书路线 综合参考利润";
+  return `${go + back}${label} ${generalProfitIndex} ${go}+${back} ${Bargain} ${fromCity} 往返 ${toCity}`;
+}
+
 // 普通双城的卖出税只针对差价，买入税针对买价。保留原来的运算及取整顺序。
 export function ordinaryUnitProfit(buyPrice: number, sellPrice: number, buyTax: number, sellTax: number) {
   const difference = sellPrice - buyPrice;

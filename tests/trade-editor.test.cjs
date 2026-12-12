@@ -8,22 +8,22 @@ const { renderPage, outputPath } = require('../tools/trade-profile/build.cjs')
 
 const moduleCode = buildSync({
   stdin: {
-    contents: 'export * from "./src/utils/trade-code"; export * from "./tools/trade-profile/maa"',
+    contents: 'export * from "./src/utils/trade-code"; export * from "./tools/trade-profile/maa"; export * from "./tools/trade-profile/presets"; export { tradeUnlockGoods } from "./src/interfaces/trade-profile"',
     resolveDir: path.resolve(__dirname, '..'),
   },
   bundle: true, write: false, platform: 'node', format: 'cjs',
 }).outputFiles[0].text
 const entry = { exports: {} }
 new Function('module', 'exports', 'require', moduleCode)(entry, entry.exports, require)
-const { readMaaAccount, encodeTradeCode, decodeTradeCode } = entry.exports
+const { readMaaAccount, encodeTradeCode, decodeTradeCode, tradeProfileLink, tradePresets, tradeUnlockGoods } = entry.exports
 
 function account() {
   return {
     version: 1, uid: 'private-identity-marker', planner: { max_goods_num: 1500 },
     trade: {
       cargo_capacity: 901,
-      prestige_by_city: { '7号自由港': 15, 阿妮塔能源研究所: 4, 铁盟哨站: 12 },
-      role_resonance: { 时萝: 4, 波克士: 0, 露比: 9, 未知: 1 },
+      prestige_by_city: { '7号自由港': 15, 阿妮塔能源研究所: 4, 铁盟哨站: 12, 曼德矿场: 0, 淘金乐园: 5 },
+      role_resonance: { 时萝: 4, 波克士: 0, 露比: 9, 未知: 1, 阿知波: 5 },
       unavailable_cities: ['塔图站', '武林源'], unknown_cities: ['海角城'],
       product_status_by_city: {
         修格里城: { 红茶: 'normal', 弹丸加速装置: 'locked', 家电: 'missing', 发动机: 'never_scanned' },
@@ -42,19 +42,48 @@ test('Maa imports only recognized account fields and never applies remaining inv
   assert.doesNotMatch(JSON.stringify(data), /private-/)
   const p = data.profile
   assert.equal(p.maxLot, 901)
+  assert.equal(p.maxRestock, 6)
   assert.equal(p.maxRoles, false)
-  assert.equal(p.defaultPrestige, 1)
-  assert.deepEqual(p.prestige, { 七号自由港: 15, 修格里城: 12 })
-  assert.deepEqual(p.roles, { 时萝: 4, 波克士: 0 })
+  assert.equal(p.defaultPrestige, 0)
+  assert.deepEqual(p.prestige, { 七号自由港: 15, 修格里城: 12, 曼德矿场: 0 })
+  assert.deepEqual(p.roles, { 时萝: 4, 波克士: 0, 阿知波: 5 })
   assert.deepEqual(p.excluded, ['塔图站'])
   assert.deepEqual(p.unlocked, {
-    '修格里城/红茶': true, '修格里城/弹丸加速装置': false, '修格里城/家电': false,
-    '铁盟哨站/弹丸加速装置': true, '铁盟哨站/炮弹': true,
+    '修格里城/弹丸加速装置': false, '铁盟哨站/弹丸加速装置': true,
   })
-  assert.equal(data.missing, 1)
+  assert.equal(data.missing, 0)
   assert.deepEqual(data.suggestions, { '修格里城/红茶': 121 })
   assert.deepEqual(p.buyLots, {})
   assert.deepEqual(decodeTradeCode(encodeTradeCode(p)), p)
+})
+
+test('Maa 仅记录有门槛的商品解锁状态，常驻商品仍可提供参考货量', () => {
+  const trade = {
+    product_status_by_city: {
+      修格里城: { 红茶: 'normal', 罐头: 'locked', 家电: 'missing' },
+    },
+    product_unlock_status_by_city: { 修格里城: { 纯棉布料: false, 沃德山泉: true } },
+    city_tax_rate_by_city: { 修格里城: 0.04 },
+    product_buy_lot_by_city: { 修格里城: { 红茶: 121, 沃德山泉: 20 } },
+  }
+  const read = () => readMaaAccount(JSON.stringify({ version: 1, trade }))
+  const basic = read()
+  assert.equal(basic.profile.maxLot, tradePresets.beginner.maxLot)
+  assert.deepEqual(basic.profile.unlocked, {})
+  assert.equal(basic.missing, 0)
+  assert.deepEqual(basic.suggestions, { '修格里城/红茶': 121, '修格里城/沃德山泉': 20 })
+
+  trade.product_status_by_city.修格里城.发动机 = 'missing'
+  trade.product_status_by_city.塔图站 = { 石油: 'missing', 全合成基础油: 'missing' }
+  trade.product_unlock_status_by_city.修格里城.汽配零件 = false
+  trade.product_unlock_status_by_city.铁盟哨站 = { 精钢: true }
+  const mixed = read()
+  assert.deepEqual(mixed.profile.unlocked, {
+    '修格里城/发动机': false, '修格里城/汽配零件': false, '铁盟哨站/精钢': true, '塔图站/全合成基础油': false,
+  })
+  assert.equal(mixed.missing, 2)
+  assert.deepEqual(mixed.suggestions, basic.suggestions)
+  assert.deepEqual(mixed.profile.buyLots, {})
 })
 
 test('Maa does not suggest incomplete station scans or accept unrelated files', () => {
@@ -74,11 +103,405 @@ test('offline page embeds only current editor data and scripts', async () => {
   assert.ok(page === await renderPage(), 'Run node tools/trade-profile/build.cjs to refresh the offline page')
   assert.match(page, /default-src 'none'/)
   assert.doesNotMatch(page, /<script src|https?:\/\/|sellPrices|buyPrices/)
+  assert.match(page, /勾选后默认所有商品均解锁。不勾选按照具体配置读取/)
+  assert.doesNotMatch(page, /还没买货、没用书时|沿用公共设置|沿用机器人的公共/)
 })
 
 // Optional integration run with a local Chromium executable and puppeteer-core.
 // No network, browser login, QQ session or real player files are used.
 const executablePath = process.env.TRADE_EDITOR_BROWSER
+if (executablePath) test('科伦巴导入仅主动下载时发送 ID，取消、失败和覆盖确认不丢原表单，离线可粘贴', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setViewport({ width: 320, height: 740, isMobile: true, hasTouch: true })
+  const id = 'test-000000000000000_'
+  const data = {
+    nanoid: id, maxLot: 650, tradeLevel: 60, onegraph: { goAndReturn: true, maxRestock: 4 },
+    bargain: { bargainPercent: 15.5, raisePercent: 17 }, roles: { 时萝: { resonance: 4 } },
+    productUnlockStatus: { 弹丸加速装置: false }, productsBuyMorePercent: { 红茶: 25 },
+  }
+  const url = 'https://trade.example/cn/trade-profile.html'
+  const requests = []
+  let respond
+  await page.setRequestInterception(true)
+  const intercept = req => {
+    if (req.url() === url) return req.respond({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(outputPath) })
+    if (req.url().endsWith('/favicon.ico')) return req.abort()
+    requests.push([req.method(), req.url(), req.postData(), req.headers().referer || undefined])
+    return respond(req)
+  }
+  page.on('request', intercept)
+  const set = (selector, value) => page.$eval(selector, (node, text) => {
+    node.value = text
+    node.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value)
+  const value = selector => page.$eval(selector, node => node.value)
+  const generate = async () => {
+    await page.click('#generate')
+    const command = await value('#code')
+    assert.ok(!command.includes(id))
+    await page.click('#close')
+    return decodeTradeCode(command.split(' ')[1])
+  }
+  const fits = () => page.$eval('#columbaDialog', d => d.open && d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth)
+  const openColumba = async () => {
+    await page.$eval('#columba', n => n.scrollIntoView({ block: 'center' }))
+    await page.click('#columba')
+    await page.waitForSelector('#columbaDialog[open]', { visible: true, timeout: 3000 })
+  }
+  const status = text => page.waitForFunction(s => document.querySelector('#columbaStatus').textContent.includes(s), {}, text)
+  await page.goto(url)
+  await set('#maxLot', '700')
+  await openColumba()
+  assert.ok(await fits())
+  await set('#columbaId', id + '-extra')
+  await page.click('#columbaImport')
+  await status('21 位')
+  assert.equal(requests.length, 0)
+  respond = req => req.respond({ status: 404, contentType: 'application/json', body: '{"error":"not_found"}' })
+  await set('#columbaId', id)
+  await page.click('#columbaImport')
+  await status('没找到')
+  assert.deepEqual(requests, [['POST', 'https://trade.example/api/columba-profile', JSON.stringify({ id }), undefined]])
+  assert.equal(await value('#maxLot'), '700')
+  let release
+  const waiting = new Promise(resolve => {
+    respond = req => {
+      release = () => req.respond({ contentType: 'application/json', body: JSON.stringify({ data }) }).catch(() => {})
+      resolve()
+    }
+  })
+  await page.click('#columbaImport')
+  await waiting
+  await page.click('#columbaClose')
+  await release()
+  await page.waitForFunction(() => !document.querySelector('#columbaId').value)
+  assert.equal(await value('#maxLot'), '700')
+  await openColumba()
+  await set('#columbaId', id)
+  respond = req => req.respond({ contentType: 'application/json', body: JSON.stringify({ data }) })
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.click('#columbaImport')
+  await page.waitForFunction(() => !document.querySelector('#columbaImport').disabled)
+  assert.equal(await value('#maxLot'), '700')
+  page.once('dialog', dialog => dialog.accept())
+  await page.click('#columbaImport')
+  await page.waitForFunction(() => !document.querySelector('#columbaDialog').open && !document.querySelector('#columbaId').value)
+  assert.equal(await value('#maxLot'), '650')
+  assert.equal(await value('#bargainPercent'), '15.5')
+  assert.equal(page.url(), url)
+  const imported = await generate()
+  assert.equal(imported.unlocked['铁盟哨站/弹丸加速装置'], false)
+  assert.equal(imported.investments['修格里城/红茶'], 5)
+  assert.equal(imported.roles.时萝, 4)
+  assert.equal(imported.maxRestock, 4)
+  assert.equal(requests.length, 4)
+
+  page.off('request', intercept)
+  await page.setRequestInterception(false)
+  await page.setOfflineMode(true)
+  await page.goto(pathToFileURL(outputPath).href)
+  await openColumba()
+  assert.ok(await page.$('#byId:disabled'))
+  assert.ok(await page.$('#fromLocal:not([hidden])'))
+  assert.ok(await fits())
+  await set('#columbaLocal', '{')
+  await page.click('#columbaImport')
+  await status('playerConfig')
+  await set('#columbaLocal', JSON.stringify(data))
+  await page.click('#columbaImport')
+  await page.waitForFunction(() => !document.querySelector('#columbaLocal').value)
+  assert.deepEqual(await generate(), imported)
+})
+
+if (executablePath) test('手机议价页按等级、共振和本站声望联动，目标到 20%，预览不修改站点和档案', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setOfflineMode(true)
+  await page.setViewport({ width: 320, height: 760, isMobile: true, hasTouch: true })
+  await page.goto(pathToFileURL(outputPath).href)
+  await page.$eval('#tradeLevel', n => { n.closest('details').open = true })
+  const text = id => page.$eval('#' + id, n => n.textContent)
+  const change = (id, value) => page.$eval('#' + id, (n, v) => {
+    n.value = v
+    n.dispatchEvent(new Event('input', { bubbles: true }))
+    return n.validity.valid
+  }, value)
+  assert.equal(await page.$('#bargainFatigue, #raiseFatigue'), null)
+  assert.match(await text('buyEffect'), /3\.1%.*67%.*2 次/)
+  assert.match(await text('sellEffect'), /2\.1%.*67%.*2 次/)
+  assert.match(await text('costEffect'), /成功消耗 8.*失败消耗 8/)
+  await page.click('[data-preset=graduate]')
+  assert.match(await text('buyEffect'), /13%.*89%.*8 次/)
+  assert.match(await text('sellEffect'), /11\.5%.*91%.*8 次/)
+  assert.match(await text('costEffect'), /成功消耗 8.*失败消耗 5/)
+  await page.select('#haggleStation', '塔图站')
+  assert.match(await text('sellEffect'), /11\.5%.*81%.*5 次/)
+  assert.equal(await page.$eval('#station', n => n.value), '修格里城')
+  assert.ok(await page.$('[data-preset=graduate][aria-pressed=true]'))
+  assert.equal(await change('tradeLevel', 81), false)
+  assert.equal(await change('tradeLevel', 60), true)
+  assert.match(await text('buyEffect'), /11%/)
+  assert.equal(await change('bargainPercent', 20.1), false)
+  assert.equal(await change('bargainPercent', 14.5), true)
+  assert.equal(await change('raisePercent', 0), true)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.click('#generate')
+  const p = decodeTradeCode(await page.$eval('#code', n => n.value.split(' ')[1]))
+  assert.deepEqual(p, { ...tradePresets.graduate, tradeLevel: 60, bargainPercent: 14.5, raisePercent: 0 })
+})
+
+if (executablePath) test('商品只显示实际解锁状态，全选和取消还原跨站配置，旧档解锁例外可回读', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setOfflineMode(true)
+  await page.setViewport({ width: 320, height: 760, isMobile: true, hasTouch: true })
+  const base = pathToFileURL(outputPath).href
+  const field = name => '[data-field="unlocked"][data-name="' + name + '"]'
+  const exported = async () => {
+    await page.click('#generate')
+    const code = await page.$eval('#code', n => n.value.split(' ')[1])
+    await page.click('#close')
+    return decodeTradeCode(code)
+  }
+  await page.goto(base)
+  await page.$eval('#station', n => { n.closest('details').open = true })
+  assert.equal(await page.$eval('#countItems', n => n.textContent), '0 项')
+  assert.equal(await page.$eval('#globalBonus', n => n.max), '56')
+  assert.ok(await page.$$eval('#items .always-open', nodes => nodes.every(n => n.textContent === '已解锁' && !n.parentElement.querySelector('select'))))
+  assert.ok(await page.$$eval('#items select', nodes => nodes.length === 54 && nodes.every(n =>
+    n.value === '0' && Array.from(n.options, o => o.text).join('/') === '未解锁/已解锁')))
+  assert.ok(await page.$$eval('#items input', nodes => nodes.every(n => n.placeholder !== '默认')))
+  assert.deepEqual((await exported()).unlocked, {})
+  const engine = '修格里城/发动机'
+  const oil = '塔图站/全合成基础油'
+  await page.select('#station', '修格里城')
+  await page.select(field(engine), '1')
+  await page.select('#station', '塔图站')
+  await page.select(field(oil), '1')
+  const individual = await exported()
+  assert.deepEqual(individual.unlocked, { [engine]: true, [oil]: true })
+  await page.click('#allUnlocked')
+  assert.ok(await page.$$eval('#items select', nodes => nodes.every(n => n.value === '1')))
+  assert.deepEqual(await exported(), { ...individual, allUnlocked: true, unlocked: {} })
+  await page.click('#allUnlocked')
+  assert.deepEqual(await exported(), individual)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.click('[data-preset=graduate]')
+  await page.select(field(engine), '0')
+  const withException = await exported()
+  assert.deepEqual(withException, { ...tradePresets.graduate, unlocked: { [engine]: false } })
+  await page.goto(tradeProfileLink(base + '?reload', { ...withException, globalBonus: 60 }))
+  assert.match(await page.$eval('#notice', n => n.textContent), /56%/)
+  assert.equal(await page.$eval(field(engine), n => n.value), '0')
+  assert.equal(await page.$eval(field(oil), n => n.value), '1')
+  assert.deepEqual(await exported(), { ...withException, globalBonus: 56 })
+})
+
+if (executablePath) test('乘员只展示本人的有效档位，原等级和未展示的旧记录可无损回读', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setOfflineMode(true)
+  await page.setViewport({ width: 320, height: 760, isMobile: true, hasTouch: true })
+  const roles = { 朱利安: 3, 雷火: 2, 波克士: 4, 伊卡菈: 5, 梅贝尔: 4, '多萝西·瑰晨': 5, 瑞秋: 4 }
+  const original = { ...tradePresets.graduate, roles }
+  await page.goto(tradeProfileLink(pathToFileURL(outputPath).href, original))
+  await page.$eval('#roles', n => { n.closest('details').open = true })
+  assert.equal(await page.$eval('#roleDefaults', n => n.textContent), '勾选后默认全5振（已拥有） 不勾选时默认0振（未拥有）')
+  assert.ok(await page.$$eval('#roles option', options => options.every(o => o.text === (o.value ? o.value + '振' : '默认'))))
+  const choices = await page.$$eval('#roles select', nodes => Object.fromEntries(nodes.map(n => [
+    n.dataset.name, { value: n.value, options: Array.from(n.options, o => o.value) },
+  ])))
+  assert.equal(Object.keys(choices).length, 82)
+  assert.deepEqual(choices.卡塔斯, { value: '', options: ['', '0', '1', '4', '5'] })
+  assert.deepEqual(choices.奈弥, { value: '', options: ['', '0', '1', '4', '5'] })
+  assert.deepEqual(choices.卡莲, { value: '', options: ['', '0', '1', '4'] })
+  assert.deepEqual(choices.朱利安, { value: '1', options: ['', '0', '1', '4'] })
+  assert.deepEqual(choices.雷火, { value: '0', options: ['', '0', '4'] })
+  assert.deepEqual(choices.波克士, { value: '1', options: ['', '0', '1'] })
+  assert.deepEqual(choices.伊卡菈, { value: '5', options: ['', '0', '1', '5'] })
+  assert.deepEqual(choices.梅贝尔, { value: '1', options: ['', '0', '1', '5'] })
+  assert.deepEqual(choices['多萝西·瑰晨'], { value: '4', options: ['', '0', '4'] })
+  assert.deepEqual(choices.露比, { value: '', options: ['', '0', '1', '4', '5'] })
+  for (const name of ['瑞秋', '阿知波', '美琪', '蓝鹊儿']) assert.ok(!choices[name])
+  assert.equal(await page.$eval('#countRoles', n => n.textContent), '6 人')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const exported = async () => {
+    await page.click('#generate')
+    const code = await page.$eval('#code', n => n.value.split(' ')[1])
+    await page.click('#close')
+    return decodeTradeCode(code)
+  }
+  assert.deepEqual(await exported(), original)
+  await page.select('[data-name="朱利安"]', '4')
+  await page.select('[data-name="雷火"]', '')
+  await page.select('[data-name="露比"]', '0')
+  const updated = { ...roles, 朱利安: 4, 露比: 0 }
+  delete updated.雷火
+  assert.deepEqual((await exported()).roles, updated)
+  await page.click('[data-preset=beginner]')
+  assert.deepEqual((await exported()).roles, {})
+  await page.click('#undoPreset')
+  assert.deepEqual((await exported()).roles, updated)
+  page.once('dialog', d => d.accept())
+  await page.click('#clearRoles')
+  assert.deepEqual((await exported()).roles, {})
+})
+
+if (executablePath) test('快速预设即点即用，支持切换、撤销、手动调整和导入链接回填', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('dialog', d => { errors.push(d.message()); d.dismiss() })
+  await page.setOfflineMode(true)
+  const base = pathToFileURL(outputPath).href
+  const original = {
+    ...readMaaAccount(JSON.stringify(account())).profile, globalBonus: 25,
+    investments: { '修格里城/红茶': 10 }, buyLots: { '修格里城/红茶': 222 },
+  }
+  const exported = async () => {
+    await page.click('#generate')
+    const command = await page.$eval('#code', node => node.value)
+    await page.click('#close')
+    assert.match(command, /^跑商导入 R1\./)
+    return decodeTradeCode(command.split(' ')[1])
+  }
+  for (const width of [320, 1140]) {
+    await page.setViewport({ width, height: 800, isMobile: width < 500, hasTouch: width < 500 })
+    await page.goto(tradeProfileLink(base, original))
+    const settings = await page.$$eval('#profile details:first-child .basic input', inputs => inputs.map(input => {
+      const label = input.labels[0]
+      const hint = document.getElementById(input.getAttribute('aria-describedby'))
+      return [label.textContent, hint.textContent, label.nextElementSibling === hint && hint.nextElementSibling === input,
+        parseFloat(getComputedStyle(hint).fontSize) < parseFloat(getComputedStyle(label).fontSize)]
+    }))
+    assert.deepEqual(settings, [
+      ['货仓容量', '列车当前可装载的货物数量', true, true],
+      ['往返用书上限', '来回最多使用的进货书数量', true, true],
+      ['默认声望等级', '没有单独配置的城市的默认声望等级', true, true],
+    ])
+    assert.equal(await page.$('#profile details:first-child p'), null)
+    assert.equal(await page.$eval('#globalBonus', node => node.value), '25')
+    assert.ok(await page.$eval('#globalBonus', node => !!node.closest('details').querySelector('#station')))
+    const middle = '[data-preset="regular"]'
+    assert.ok(await page.$eval(middle, n => n.disabled && !n.onclick && !n.querySelector('small').textContent))
+    await page.click(middle)
+    assert.deepEqual(await exported(), original)
+    assert.equal(await page.$('#presets [aria-pressed=true]'), null)
+    for (const [name, preset] of Object.entries(tradePresets)) {
+      await page.click('[data-preset="' + name + '"]')
+      assert.equal(await page.$eval('#presets [aria-pressed=true]', n => n.dataset.preset), name)
+      assert.equal(await page.$eval('#presets p:not([hidden])', n => n.dataset.for), name)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      assert.deepEqual(await exported(), preset)
+    }
+    await page.click('#undoPreset')
+    assert.deepEqual(await exported(), original)
+    assert.match(await page.$eval('#notice', n => n.textContent), /已载入/)
+    assert.equal(await page.$('#presets [aria-pressed=true]'), null)
+    await page.click('[data-preset=graduate]')
+    assert.deepEqual(await exported(), tradePresets.graduate)
+    assert.equal(await page.$eval('#countItems', node => node.textContent), '0 项')
+    assert.equal(await page.$eval('#globalBonus', node => node.value), '0')
+    await page.$eval('#station', node => { node.closest('details').open = true })
+    await page.select('#station', '塔图站')
+    assert.equal(await page.$eval('#tatuInvestment', node => node.hidden), false)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.select('#station', '修格里城')
+    assert.equal(await page.$eval('#tatuInvestment', node => node.hidden), true)
+  }
+  await page.click('[data-preset=beginner]')
+  const controls = await page.evaluate(() => ({
+    keys: [...document.querySelectorAll('#items [data-field="unlocked"]')].map(n => n.dataset.name),
+    permanent: document.querySelectorAll('#items .always-open').length,
+    rows: document.querySelectorAll('#items .item').length,
+  }))
+  assert.deepEqual(controls.keys.sort(), [...tradeUnlockGoods].sort())
+  assert.equal(controls.permanent, 124)
+  assert.equal(controls.rows, 178)
+  await page.$eval('#maxLot', node => {
+    node.value = '275'
+    node.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await page.evaluate(() => {
+    document.querySelector('[data-city="铁盟哨站"]').click()
+    document.querySelector('[data-field="unlocked"][data-name="修格里城/发动机"]').value = '1'
+    document.querySelector('[data-field="investments"][data-name="修格里城/红茶"]').value = '4'
+    document.querySelector('[data-field="buyLots"][data-name="修格里城/红茶"]').value = '128'
+  })
+  const changed = await exported()
+  assert.equal(changed.maxLot, 275)
+  assert.equal(changed.excluded.includes('铁盟哨站'), false)
+  assert.equal(changed.unlocked['修格里城/发动机'], true)
+  assert.equal(changed.unlocked['铁盟哨站/精钢'], undefined)
+  assert.equal(await page.$eval('[data-field="unlocked"][data-name="铁盟哨站/精钢"]', n => n.value), '0')
+  assert.equal(changed.unlocked['修格里城/红茶'], undefined)
+  assert.equal(changed.investments['修格里城/红茶'], 4)
+  assert.equal(changed.buyLots['修格里城/红茶'], 128)
+  await page.goto(tradeProfileLink(base + '?reload', changed))
+  assert.deepEqual(await exported(), changed)
+  await page.click('[data-preset=beginner]')
+  assert.deepEqual(await exported(), tradePresets.beginner)
+  assert.deepEqual(errors, [])
+})
+
+if (executablePath) test('手机打开个人链接自动填表，清除地址中的档案，损坏链接与取消载入不覆盖修改', async t => {
+  const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.setOfflineMode(true)
+  await page.setViewport({ width: 360, height: 760, isMobile: true, hasTouch: true })
+  const p = readMaaAccount(JSON.stringify(account())).profile
+  Object.assign(p, {
+    maxRestock: 0, maxRoles: true, allUnlocked: true, redTea: true, globalBonus: 12,
+    bargainPercent: 9, raisePercent: 15, tradeLevel: 38,
+    investments: { '修格里城/发动机': 0 }, buyLots: { '修格里城/红茶': 121 },
+  })
+  const base = pathToFileURL(outputPath).href + '?lang=zh#settings'
+  const link = tradeProfileLink(base, p)
+  await page.goto(link)
+  assert.equal(page.url(), base)
+  assert.equal(await page.$eval('#maxLot', n => n.value), '901')
+  assert.equal(await page.$eval('#books', n => n.textContent), '0 本')
+  assert.equal(await page.$eval('#tradeLevel', n => n.value), '38')
+  assert.equal(await page.$eval('[data-field="prestige"][data-name="曼德矿场"]', n => n.value), '0')
+  assert.equal(await page.$eval('[data-name="波克士"]', n => n.value), '0')
+  assert.equal(await page.$eval('[data-city="塔图站"]', n => n.checked), false)
+  assert.match(await page.$eval('#notice', n => n.textContent), /已载入/)
+  assert.equal(await page.$eval('#codeDialog', n => n.open), false)
+  await page.click('#generate')
+  const result = await page.$eval('#code', node => node.value)
+  assert.deepEqual(decodeTradeCode(result.split(' ')[1]), p)
+  await page.click('#close')
+  await page.$eval('#maxLot', node => {
+    node.value = '857'
+    node.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  page.once('dialog', d => d.dismiss())
+  await page.goto(link)
+  await page.waitForFunction(() => location.hash === '#settings')
+  assert.equal(await page.$eval('#maxLot', n => n.value), '857')
+  await page.goto(link.slice(0, -3))
+  await page.waitForFunction(() => document.getElementById('notice').textContent.includes('没能载入'))
+  assert.equal(await page.$eval('#maxLot', n => n.value), '857')
+  await page.reload()
+  assert.equal(await page.$eval('#maxLot', n => n.value), '225')
+  await page.click('#paste')
+  assert.match(await page.$eval('#hint', n => n.textContent), /跑商导出 确认/)
+  await page.$eval('#code', (node, text) => { node.value = text }, tradeProfileLink('https://example.invalid/', p))
+  await page.click('#act')
+  assert.equal(await page.$eval('#maxLot', n => n.value), '901')
+  assert.deepEqual(errors, [])
+})
+
 if (executablePath) test('offline editor imports, edits and restores a QQ command at mobile width', async t => {
   const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
   t.after(() => browser.close())
@@ -89,6 +512,10 @@ if (executablePath) test('offline editor imports, edits and restores a QQ comman
   await page.setOfflineMode(true)
   await page.setViewport({ width: 360, height: 760, isMobile: true, hasTouch: true })
   await page.goto(pathToFileURL(outputPath).href)
+  assert.equal(await page.$eval('#maxLot', node => node.valueAsNumber), tradePresets.beginner.maxLot)
+  assert.equal(await page.$eval('#maxRestock', node => node.value), '6')
+  assert.equal(await page.$eval('#books', node => node.textContent), '6 本')
+  assert.equal(await page.$eval('#defaultPrestige', node => node.value), '0')
   await page.evaluate(data => {
     const input = document.getElementById('file')
     const transfer = new DataTransfer()
@@ -97,6 +524,18 @@ if (executablePath) test('offline editor imports, edits and restores a QQ comman
     input.dispatchEvent(new Event('change'))
   }, account())
   await page.waitForFunction(() => document.getElementById('maxLot').value === '901', { timeout: 3000 })
+  const status = name => page.$eval('[data-field="unlocked"][data-name="' + name + '"]', n => n.value)
+  assert.equal(await status('修格里城/发动机'), '0')
+  assert.equal(await status('修格里城/弹丸加速装置'), '0')
+  assert.equal(await status('铁盟哨站/弹丸加速装置'), '1')
+  assert.equal(await page.$eval('[data-name="时萝"]', node => node.value), '1')
+  assert.match(await page.$eval('#notice', node => node.textContent), /2 名跑商乘员/)
+  assert.equal(await page.$eval('#countRoles', node => node.textContent), '2 人')
+  await page.click('[data-preset=graduate]')
+  assert.equal(await page.$('.use'), null)
+  await page.click('#undoPreset')
+  assert.equal(await page.$eval('#maxLot', n => n.value), '901')
+  assert.ok(await page.$('.use'))
   assert.equal(await page.evaluate(() => {
     document.querySelectorAll('details').forEach(node => { node.open = true })
     return document.documentElement.scrollWidth <= innerWidth
@@ -114,9 +553,14 @@ if (executablePath) test('offline editor imports, edits and restores a QQ comman
   assert.equal(edited.buyLots['修格里城/红茶'], 121)
   assert.equal(edited.investments['修格里城/发动机'], 3)
   assert.equal(edited.redTea, true)
+  assert.equal(edited.roles.时萝, 4)
+  assert.equal(edited.roles.阿知波, 5)
   assert.equal(edited.maxRestock, 0)
   await page.click('#close')
   await page.click('#reset')
+  assert.equal(await page.$eval('#maxLot', node => node.value), '225')
+  assert.equal(await page.$eval('#maxRestock', node => node.value), '6')
+  assert.equal(await page.$eval('#defaultPrestige', node => node.value), '0')
   await page.click('#paste')
   await page.$eval('#code', (node, text) => { node.value = text }, command)
   await page.click('#act')

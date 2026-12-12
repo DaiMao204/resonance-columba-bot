@@ -4,7 +4,7 @@ import type { Context, Session, h } from 'koishi'
 export const TRADE_OWNER_QQ = '1443197830'
 export const accessCommands = ['跑商权限', '跑商授权', '跑商撤销', '跑商名单']
 const table = 'resonance_trade_grant'
-const qqNumber = /^[1-9]\d{4,11}$/
+export const qqNumber = /^[1-9]\d{4,11}$/
 const pageSize = 20
 
 declare module 'koishi' {
@@ -45,19 +45,15 @@ export async function tradeDenial(session: Session, db?: Context['database']) {
   if (!await hasGrant(db, group, session.userId)) return '你在这个群还没开通个人跑商。发「当前行情」可以查公共路线。'
 }
 
-function instructions(session: Session) {
-  const group = tradeGroup(session)
+function instructions() {
   return [
-    '跑商权限 · 仅管理员可操作',
-    ...(group ? ['当前群 ' + group] : []),
-    '在群里，QQ 号也能换成 @玩家。',
-    '跑商授权 QQ号',
-    '跑商撤销 QQ号',
+    '跑商权限设置（仅管理员可设置）',
+    'QQ群内QQ号可换成@玩家 私聊时需要加群号 非私聊不用 实时生效',
+    '跑商授权 群号 QQ号',
+    '跑商撤销 群号 QQ号',
     '跑商权限 查询 QQ号',
     '跑商名单',
-    '私聊时加上群号，比如「跑商授权 群号 QQ号」「跑商名单 群号」。',
-    '私聊发「跑商权限 群列表」看哪些群有授权玩家。名单后加页码可以翻页。',
-    '授权和撤销立即生效，只影响指定群。撤销不删档。',
+    '（仅私聊）跑商权限 群列表',
   ].join('\n')
 }
 
@@ -99,7 +95,7 @@ export function registerTradeAccess(
       const parts = tokens(args)
       if (!parts) return '请填数字 QQ 号或 @一位玩家。'
       const action = name === '跑商权限' ? parts.shift() : name.slice(2)
-      if (!action || action === '帮助') return instructions(session)
+      if (!action || action === '帮助') return instructions()
       const direct = session.isDirect === true
       if (action === '群列表' && !direct) return '群列表只在私聊里显示。'
       const group = action === '群列表' ? undefined : direct ? parts.shift() : tradeGroup(session)
@@ -114,7 +110,7 @@ export function registerTradeAccess(
           if (parts.length > 1 || (parts.length && !/^[1-9]\d{0,3}$/.test(parts[0]))) return '页码从 1 开始。在群里只能看本群名单。'
           return await listGrants(db, group, Number(parts[0] || 1), direct)
         }
-        if (!['授权', '撤销', '查询'].includes(action)) return instructions(session)
+        if (!['授权', '撤销', '查询'].includes(action)) return instructions()
         const uid = parts[0]?.replace(/^@/, '')
         if (parts.length !== 1 || !qqNumber.test(uid)) {
           return direct ? '私聊格式是「跑商权限 ' + action + ' 群号 QQ号」。' : '一次只填一个 QQ 号或 @一位玩家。要管理其他群，请私聊我。'
@@ -126,7 +122,7 @@ export function registerTradeAccess(
           if (action === '查询') return who + (exists ? ' 已授权。' : ' 未授权。')
           if (action === '授权') {
             if (!exists) await db.create(table, { groupId: group, uid })
-            return who + ' 已授权。玩家在这个群发「跑商帮助」就能开始。'
+            return who + ' 已授权。玩家在这个群发「跑商配置帮助」就能开始。'
           }
           if (exists) await db.remove(table, { groupId: group, uid })
           cancelPending(uid, group)

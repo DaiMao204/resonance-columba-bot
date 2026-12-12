@@ -27,11 +27,11 @@ const source = buildSync({
 const bundle = { exports: {} }
 new Function('module', 'require', source)(bundle, require)
 const { planPersonalRoutes: plan, createTradeProfile, calculateOneGraphBuyCombinations,
-  BotConfig, setPublicData } = bundle.exports
+  tradeRoleTiers, tradeRoleTier, BotConfig, setPublicData } = bundle.exports
 
 const city = '修格里城', port = '七号自由港'
 const profile = (patch = {}) => ({
-  ...createTradeProfile(), maxRestock: 0, bargainPercent: 0, raisePercent: 0, ...patch,
+  ...createTradeProfile(), defaultPrestige: 10, maxRestock: 0, bargainPercent: 0, raisePercent: 0, ...patch,
 })
 const offer = (from, to, buy, sell) => ({
   buy: { [from]: { price: buy } }, sell: { [to]: { price: sell } },
@@ -41,6 +41,74 @@ const market = {
   红茶: offer(city, port, 100, 125),
   斑节虾: offer(port, city, 100, 200),
 }
+
+test('0 级声望没有加购，修格里城税率 10%、七号自由港税率 7%，单城 0 级覆盖默认值', () => {
+  const prices = { 红茶: offer(city, port, 1000, 3000), 斑节虾: offer(port, city, 1000, 3000) }
+  const zero = { ...createTradeProfile(), maxRestock: 0, bargainPercent: 0, raisePercent: 0 }
+  const first = plan(prices, zero, { from: city }).routes[0]
+  assert.deepEqual([first.go.usedLot, first.back.usedLot], [30, 35])
+  assert.equal(first.go.profit, 30 * (2000 - 100 - 140))
+  assert.equal(first.back.profit, 35 * (2000 - 70 - 200))
+  const overrides = profile({ prestige: { [city]: 0, [port]: 0 } })
+  assert.deepEqual(plan(prices, overrides, { from: city }).routes[0], first)
+  const one = plan(prices, profile({ defaultPrestige: 1 }), { from: city }).routes[0]
+  assert.equal(one.go.usedLot, 33)
+})
+
+test('去回程都允许不议价，单次增益抵不过疲劳时不强行抬砍', () => {
+  const prices = { 红茶: offer(city, port, 100, 500), 斑节虾: offer(port, city, 100, 200) }
+  const p = profile({ maxLot: 1, defaultPrestige: 0, bargainPercent: 3.1, raisePercent: 2.1 })
+  const first = plan(prices, p, { from: city }).routes[0]
+  assert.deepEqual(first, plan(prices, { ...p, bargainPercent: 0, raisePercent: 0 }, { from: city }).routes[0])
+  assert.equal(first.go.profit, 362)
+  assert.equal(first.go.fatigue, 27)
+})
+
+test('单程可只砍不抬，起点反转后砍价发生在回程，得分不变', () => {
+  const prices = { 红茶: offer(city, port, 470, 500), 斑节虾: offer(port, city, 100, 200) }
+  const p = { ...createTradeProfile(), maxLot: 1, maxRestock: 0 }
+  const route = plan(prices, p, { from: city }).routes[0]
+  assert.deepEqual([route.go.buyAttempts, route.go.sellAttempts, route.back.buyAttempts, route.back.sellAttempts], [2, 0, 0, 0])
+  assert.equal(route.fatigue, 70)
+  const reverse = plan(prices, p, { from: port }).routes[0]
+  assert.deepEqual(reverse.back, route.go)
+  assert.deepEqual(reverse.go, route.back)
+  assert.equal(reverse.score, route.score)
+})
+
+test('塔图站声望不提高石油货量，也不减税', () => {
+  const tatu = '塔图站'
+  const prices = { 石油: offer(tatu, port, 1000, 3000), 斑节虾: offer(port, tatu, 1000, 3000) }
+  const run = level => plan(prices, profile({ prestige: { [tatu]: level } }), { from: tatu }).routes[0]
+  assert.ok(run(0).go.usedLot > 0)
+  assert.deepEqual(run(20), run(0))
+})
+
+test('议价每个结果独立取整再计入期望，全部失败倒挂时没有负卖出税', () => {
+  const prices = { 红茶: offer(city, port, 500, 490), 斑节虾: offer(port, city, 100, 125) }
+  const p = { ...createTradeProfile(), tradeLevel: 80, maxRestock: 0, maxLot: 1 }
+  const { go } = plan(prices, p, { from: city }).routes[0]
+  assert.deepEqual([go.buyAttempts, go.sellAttempts], [2, 2])
+  const chances = [0.1089, 0.5092, 0.3819]
+  let expected = 0
+  for (const [i, buy] of [500, 445, 400].entries()) {
+    for (const [j, sell] of [490, 539, 588].entries()) {
+      const spread = sell - buy
+      expected += chances[i] * chances[j] * Math.round(spread - Math.max(0, spread) * 0.07 - buy * 0.10)
+    }
+  }
+  assert.ok(Math.abs(go.profit - expected) < 1e-9)
+  assert.equal(go.combinations[0].profit, go.profit)
+})
+
+test('直接用旧档案算路线时，常驻商品即使被误标为未解锁也能装车', () => {
+  const prices = { 红茶: offer(city, port, 100, 500), 斑节虾: offer(port, city, 100, 200) }
+  const p = profile({ buyLots: { '修格里城/红茶': 9 } })
+  const expected = plan(prices, p, { from: city }).routes
+  assert.equal(expected[0].go.usedLot, 9)
+  const unlocked = { '修格里城/红茶': false, '七号自由港/斑节虾': false }
+  assert.deepEqual(plan(prices, { ...p, unlocked }, { from: city }).routes, expected)
+})
 
 test('主城声望、特税、双向减税和活动加购分别计入对应货品', () => {
   const prices = { 红茶: offer(city, port, 1000, 2000), 斑节虾: offer(port, city, 1000, 2000) }
@@ -61,13 +129,35 @@ test('百分比和投资先取整再加固定量，实测直接覆盖，锁定�
   const launch = '阿妮塔发射中心'
   const key = launch + '/航天半导体'
   const prices = { 航天半导体: offer(launch, port, 100, 500), 啤酒: offer(port, launch, 100, 220) }
-  const p = profile({ globalBonus: 10, investments: { [key]: 8 }, roles: { 露比: 4 } })
-  const run = patch => plan(prices, { ...p, ...patch }, { from: launch, ask: true })
+  const p = profile({ globalBonus: 10, unlocked: { [key]: true }, investments: { [key]: 8 }, roles: { 露比: 4 } })
+  const run = patch => plan(prices, { ...p, ...patch }, { from: launch })
   assert.equal(run({}).routes[0].go.usedLot, 9) // round(3 × (1 + 100% + 10% + 8 × 5%)) + 1
   const measured = run({ buyLots: { [key]: 2 } })
   assert.equal(measured.routes[0].go.usedLot, 2)
-  assert.equal(measured.question, undefined)
   assert.deepEqual(run({ buyLots: { [key]: 2 }, allUnlocked: true, unlocked: { [key]: false } }).routes, [])
+})
+
+test('全交易所增益跨站生效，单品投资只影响本站指定商品，和全交易所增益相加', () => {
+  const outpost = '铁盟哨站'
+  const prices = {
+    弹丸加速装置: { buy: { [city]: { price: 20 }, [outpost]: { price: 20 } }, sell: { [port]: { price: 250 } } },
+    红茶: offer(city, port, 100, 150),
+    啤酒: { buy: { [port]: { price: 10 } }, sell: { [city]: { price: 30 }, [outpost]: { price: 30 } } },
+  }
+  const settings = profile({ defaultPrestige: 0, allUnlocked: true, investments: { '修格里城/弹丸加速装置': 10 } })
+  function lots(from, globalBonus) {
+    const { go } = plan(prices, { ...settings, globalBonus }, { from }).routes[0]
+    return Object.fromEntries(go.combinations.map(x => [x.name, x.buyLot]))
+  }
+  // 国服报价 84700010 和 84700994 的基础量都是 18，修格里城红茶基础量 30。
+  assert.deepEqual(lots(city, 0), { 弹丸加速装置: 27, 红茶: 30 })
+  assert.deepEqual(lots(outpost, 0), { 弹丸加速装置: 18 })
+  assert.deepEqual(lots(city, 10), { 弹丸加速装置: 29, 红茶: 33 })
+  assert.deepEqual(lots(outpost, 10), { 弹丸加速装置: 20 })
+  assert.deepEqual(lots(city, 56), { 弹丸加速装置: 37, 红茶: 47 })
+  assert.deepEqual(lots(city, 60), lots(city, 56))
+  settings.investments['修格里城/弹丸加速装置'] = 20
+  assert.deepEqual(lots(city, 0), { 弹丸加速装置: 36, 红茶: 30 })
 })
 
 test('同名货物分站记录，附属站沿用主城声望，排除交易站和指定起点独立生效', () => {
@@ -76,7 +166,7 @@ test('同名货物分站记录，附属站沿用主城声望，排除交易站�
     弹丸加速装置: { buy: { [city]: { price: 20 }, [outpost]: { price: 20 } }, sell: { [port]: { price: 250 } } },
     啤酒: { buy: { [port]: { price: 10 } }, sell: { [city]: { price: 30 }, [outpost]: { price: 30 } } },
   }
-  const p = profile({ prestige: { [city]: 20 }, unlocked: { '修格里城/弹丸加速装置': false } })
+  const p = profile({ prestige: { [city]: 20 }, unlocked: { '铁盟哨站/弹丸加速装置': true } })
   const routes = plan(prices, p, { from: outpost }).routes
   assert.equal(routes.length, 1)
   assert.equal(routes[0].go.usedLot, 54)
@@ -86,27 +176,43 @@ test('同名货物分站记录，附属站沿用主城声望，排除交易站�
 })
 
 test('进货书是上限，最佳解可以不用书，或优先分配单边，最多十本', () => {
-  const cramped = plan(market, profile({ maxLot: 10, maxRestock: 10 }), { from: city }).routes[0]
+  const cramped = plan(market, profile({ allUnlocked: true, maxLot: 10, maxRestock: 10 }), { from: city }).routes[0]
   assert.equal(cramped.go.restock + cramped.back.restock, 0)
   assert.deepEqual(cramped.go.combinations, [{ name: '发动机', buyLot: 10, availableLot: 18, profit: 21890 }])
-  const large = plan(market, profile({ maxLot: 9999, maxRestock: 50 }), { from: port }).routes[0]
+  const large = plan(market, profile({ allUnlocked: true, maxLot: 9999, maxRestock: 50 }), { from: port }).routes[0]
   assert.deepEqual([large.go.restock, large.back.restock], [0, 10])
   assert.equal(large.score, Math.round(large.profit / (large.fatigue + 33 * 10)))
 })
 
-test('仅在未知货改变首选或分书时追问，替代结论等于按未解锁重新规划', () => {
-  const p = profile({ maxRestock: 2 })
-  const before = JSON.stringify([market, p])
-  assert.equal(plan(market, p, { from: city }).question, undefined)
-  const { routes, question } = plan(market, p, { from: city, ask: true })
-  assert.deepEqual([routes[0].go.restock, routes[0].back.restock], [2, 0])
-  assert.deepEqual([question.city, question.product], [city, '发动机'])
-  assert.deepEqual([question.alternative.go.restock, question.alternative.back.restock], [0, 2])
-  const blocked = { ...p, unlocked: { '修格里城/发动机': false } }
-  assert.deepEqual(question.alternative, plan(market, blocked, { from: city }).routes[0])
-  for (const patch of [{ maxRestock: 0 }, { allUnlocked: true }, { unlocked: { '修格里城/发动机': true } }]) {
-    assert.equal(plan(market, { ...p, ...patch }, { from: city, ask: true }).question, undefined)
+test('每档独立比较精确用书数，小货仓不用书最优也保留其余档位', () => {
+  const p = profile({ maxLot: 10, maxRestock: 10 })
+  const { routes, bestByRestock } = plan(market, p, { from: city })
+  assert.equal(routes[0], bestByRestock[0])
+  assert.equal(bestByRestock.length, 11)
+  for (const [books, route] of bestByRestock.entries()) {
+    assert.equal(route.from, city)
+    assert.equal(route.go.restock + route.back.restock, books)
+    assert.equal(route.profit, routes[0].profit)
+    assert.equal(route.score, Math.round(route.profit / (route.fatigue + 33 * books)))
   }
+  assert.deepEqual(plan(market, { ...p, excluded: [port] }).bestByRestock, [])
+})
+
+test('需要解锁的商品默认不装车，单独解锁或全开后重新分书，手动锁定优先', () => {
+  const p = profile({ allUnlocked: true, maxRestock: 2 })
+  const before = JSON.stringify([market, p])
+  const { routes, bestByRestock } = plan(market, p, { from: city })
+  assert.deepEqual(bestByRestock.map(r => [r.go.restock, r.back.restock]), [[0, 0], [1, 0], [2, 0]])
+  assert.deepEqual([routes[0].go.restock, routes[0].back.restock], [2, 0])
+  const locked = plan(market, { ...p, unlocked: { '修格里城/发动机': false } }, { from: city })
+  assert.deepEqual(locked.bestByRestock.map(r => [r.go.restock, r.back.restock]), [[0, 0], [0, 1], [0, 2]])
+  assert.equal(locked.routes[0], locked.bestByRestock[2])
+  const fresh = { ...p, allUnlocked: false }
+  assert.deepEqual(plan(market, fresh, { from: city }), locked)
+  assert.deepEqual(plan(market, { ...fresh, investments: { '修格里城/发动机': 20 },
+    buyLots: { '修格里城/发动机': 100 } }, { from: city }), locked)
+  const unlocked = plan(market, { ...fresh, unlocked: { '修格里城/发动机': true } }, { from: city })
+  assert.deepEqual(unlocked.routes, routes)
   assert.equal(JSON.stringify([market, p]), before)
 })
 
@@ -118,12 +224,12 @@ test('首选受锁定影响时切换城市，不重复列往返方向，排行�
     铁矿石: { buy: { 曼德矿场: { price: 30 }, 淘金乐园: { price: 30 } }, sell: { [port]: { price: 80 } } },
     弹丸加速装置: offer('铁盟哨站', port, 100, 200),
   }
-  const { routes, question } = plan(prices, profile(), { ask: true })
+  const { routes } = plan(prices, profile({ allUnlocked: true }))
   assert.equal(routes.length, 3)
   assert.equal(new Set(routes.map(r => [r.from, r.to].sort().join('/'))).size, 3)
   assert.ok(routes[0].score > routes[1].score && routes[1].score >= routes[2].score)
-  assert.equal(question.product, '发动机')
-  assert.deepEqual(question.alternative, routes[1])
+  const locked = plan(prices, profile({ allUnlocked: true, unlocked: { '修格里城/发动机': false } }))
+  assert.deepEqual(locked.routes[0], routes[1])
 })
 
 test('行情不全、亏损、异常数字及武林源都不产生普通往返路线', () => {
@@ -134,32 +240,61 @@ test('行情不全、亏损、异常数字及武林源都不产生普通往返�
   assert.deepEqual(plan(prices, profile({ allUnlocked: true })).routes, [])
 })
 
+test('国服普通双城的 82 名乘员按实际跑商效果分档，原始等级向下匹配', () => {
+  // 以图鉴 80900001 的 UnitFactory.homeSkillList 和 20 个交易站的在售品交叉核对。
+  const groups = [
+    [[0, 1], '星花 斯洛卡伊 陈书闲 波克士 苍叶 那由他 宵月'],
+    [[0, 4], '雷火 艾略特 静流 多萝西·瑰晨 山岚 海因里希 伊索斯 帕拉笛 金子小姐 莱卡吉亚 朵拉弥丝 伊洛娜·暮光 阿尔喀娜 跳鼠'],
+    [[0, 1, 4], '朱利安 狮鬃 卡莲'],
+    [[0, 1, 5], '魇 伊尔 夏尔 静流·逐夏 佩罗塔 无名 涟 克洛伊 伊卡菈 梅贝尔 海伦娜 切茜娅 时萝 拉妲 夏娜 迪妮莎 菲妮娅·烁梦 朱月 爱丽丝 索玛 冯·里奈 薇尔岚'],
+    [[0, 4, 5], '塞西尔 多萝西 菲妮娅 瓦伦汀 甘雅 妮蔻拉 卡洛琳 罗洁尔·定格 爱弥儿 夏洛蒂 瑞瓦'],
+    [[0, 1, 4, 5], '叶珏 隼 雅莱 罗洁尔 马吉拉·星仪 真咲 伊利亚德 沃斯托克 露比 婕丝&西蒙 黛丝莉 闻笙 奈弥 苔妮 乌刹娜 安菲娅 嘉尔 卡塔斯 约书亚 马吉拉 莉薇娅 霖 伊洛娜 赫卡蒂 蒂丝塔尔'],
+  ]
+  const expected = Object.fromEntries(groups.flatMap(([tiers, names]) => names.split(' ').map(name => [name, tiers])))
+  assert.deepEqual(tradeRoleTiers, expected)
+  for (const [role, tiers] of Object.entries(expected)) {
+    for (let level = 0; level <= 5; level++) {
+      assert.equal(tradeRoleTier(role, level), Math.max(...tiers.filter(n => n <= level)), role + level)
+    }
+  }
+})
+
+test('梅贝尔和伊卡菈的全商品加购按各自最高已达档位相加，仓容由玩家实填', () => {
+  const prices = { 红茶: offer(city, port, 100, 500), 斑节虾: offer(port, city, 100, 200) }
+  const run = roles => plan(prices, profile({ defaultPrestige: 0, roles }), { from: city }).routes[0]
+  assert.equal(run({ 梅贝尔: 1 }).go.usedLot, 33)
+  assert.deepEqual(run({ 梅贝尔: 4 }), run({ 梅贝尔: 1 }))
+  assert.equal(run({ 梅贝尔: 5 }).go.usedLot, 35)
+  assert.equal(run({ 梅贝尔: 5, 伊卡菈: 5 }).go.usedLot, 39)
+  assert.deepEqual(BotConfig.roles.梅贝尔, { resonance: 5 })
+})
+
 test('波克士任意已开档每段减一，满共振显式零覆盖，返回可不抬砍', () => {
-  const p = { ...createTradeProfile(), maxRestock: 0 }
+  const p = { ...createTradeProfile(), allUnlocked: true, maxRestock: 0 }
   for (const level of [1, 3, 5]) {
     const route = plan(market, { ...p, roles: { 波克士: level } }, { from: city }).routes[0]
-    assert.equal(route.go.fatigue, 66)
-    assert.equal(route.returnBargain, false)
+    assert.equal(route.go.fatigue, 26)
+    assert.equal(route.back.buyAttempts + route.back.sellAttempts, 0)
     assert.equal(route.back.fatigue, 26)
   }
   const full = { ...p, maxRoles: true }
-  assert.equal(plan(market, full).routes[0].go.fatigue, 66)
-  assert.equal(plan(market, { ...full, roles: { 波克士: 0 } }).routes[0].go.fatigue, 67)
+  assert.equal(plan(market, full).routes[0].go.fatigue, 26)
+  assert.equal(plan(market, { ...full, roles: { 波克士: 0 } }).routes[0].go.fatigue, 27)
 })
 
 test('同一档案的装车、税后利润与公共算法一致，个人查询不依赖或改写公共计算状态', () => {
-  const p = { ...createTradeProfile(), maxRoles: true, defaultPrestige: 20, maxLot: 1136,
-    maxRestock: 2, roles: { 波克士: 0 } }
+  const p = { ...createTradeProfile(), maxRoles: true, allUnlocked: true, defaultPrestige: 20, maxLot: 1136,
+    maxRestock: 2, roles: { 波克士: 0 }, bargainPercent: 0, raisePercent: 0 }
   const baseline = JSON.stringify(BotConfig)
   setPublicData(true)
   const publicLegs = disabled => calculateOneGraphBuyCombinations(market, BotConfig.maxLot,
     { ...BotConfig.bargain, disabled }, BotConfig.prestige, BotConfig.roles, BotConfig.productUnlockStatus,
     BotConfig.events, [city, port])
-  const reference = publicLegs(false)
+  const reference = publicLegs(true)
   const result = plan(market, p, { from: city })
   const first = result.routes[0]
-  assert.deepEqual(first.go, reference[city][port][first.go.restock])
-  assert.deepEqual(first.back, publicLegs(!first.returnBargain)[port][city][first.back.restock])
+  assert.deepEqual(first.go, { ...reference[city][port][first.go.restock], buyAttempts: 0, sellAttempts: 0 })
+  assert.deepEqual(first.back, { ...reference[port][city][first.back.restock], buyAttempts: 0, sellAttempts: 0 })
   assert.equal(Object.keys(reference[city][port]).length, 51)
   setPublicData(false)
   assert.deepEqual(plan(market, p, { from: city }), result)

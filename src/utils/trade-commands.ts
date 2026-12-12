@@ -1,7 +1,10 @@
 import { products_default, resonanceskills_default } from '../data/data'
-import { BotConfig } from '../interfaces/player-config'
+import { haggleSkills } from '../data/trade-haggle-skills'
 import type { ResonanceSkill } from '../interfaces/role-skill'
-import { TradeProfile, tradeCities, tradeCityMaster, tradeMasters, tradeRoles, tradeGoods } from '../interfaces/trade-profile'
+import {
+  type TradeProfile, needsTradeUnlock, tradeCities, tradeCityMaster, tradeMasters, tradeRoles, tradeGoods,
+  isTradeGoodUnlocked, tradeInvestment, tradeRoleTier, tradeRoleTiers,
+} from '../interfaces/trade-profile'
 import { toSimplified } from './chinese'
 import { tradeHelpFor } from './trade-help'
 
@@ -37,42 +40,61 @@ function relatedRoles(p: TradeProfile, city: string) {
   const goods = tradeGoods[city]
   const special = products_default.some(item => item.type === 'Special' && goods.includes(item.name))
   const rows: string[] = []
-  for (const role of tradeRoles) {
+  for (const role of Object.keys(tradeRoleTiers)) {
     const links = new Set<string>()
     if (role === '波克士') links.add('行车疲劳')
     const skills: ResonanceSkill[] = Object.values(resonanceskills_default[role] ?? {})
     for (const skill of skills) {
-      if (skill.buyMore?.all) links.add('全局加购')
+      if (skill.buyMore?.all) links.add('所有商品加购')
       if (special && skill.buyMore?.city?.[city]) links.add('特产')
       if (skill.taxCut?.city?.[city]) links.add('减税')
       for (const name of goods) {
         if (skill.buyMore?.product?.[name] || skill.buyMoreFlat?.product?.[name]) links.add(name)
       }
     }
-    if (links.size) rows.push(role + (p.roles[role] ?? (p.maxRoles ? 5 : 0)) + ' · ' + [...links].join('、'))
+    const level = tradeRoleTier(role, p.roles[role] ?? (p.maxRoles ? 5 : 0))
+    if (links.size) rows.push(role + level + ' · ' + [...links].join('、'))
   }
   return rows
 }
 
 export function formatTradeList(p: TradeProfile, command: string, args: string): string {
-  if (command !== '跑商商品' && command !== '跑商乘员') throw new Error('没认出这条指令。发「跑商帮助」看用法。')
+  if (command !== '跑商商品' && command !== '跑商乘员') throw new Error('没认出这条指令。发「跑商配置帮助」看用法。')
   const words = tokens(args)
+  if (command === '跑商乘员' && words.length === 1 && words[0] === '议价') {
+    const groups = {
+      buyStep: '砍价幅度', sellStep: '抬价幅度', buyRate: '砍价成功率', sellRate: '抬价成功率',
+      buyCount: '砍价次数', sellCount: '抬价次数', firstRate: '首次成功率',
+      afterFailRate: '失败后成功率', failDiscount: '失败减耗',
+    }
+    return ['议价乘员 · 名字后是当前跑商档位', ...Object.entries(groups).map(([key, label]) => {
+      const names = Object.entries(haggleSkills).filter(([, skills]) => skills.some(skill => key in skill))
+        .map(([name]) => name + tradeRoleTier(name, p.roles[name] ?? (p.maxRoles ? 5 : 0)))
+      return label + '　' + names.join('、')
+    })].join('\n')
+  }
   if (!words.length) return '想查哪个交易站？\n' + tradeCities.join('、') + '\n查七号自由港就发「' + command + ' 7港」。'
   if (words.length !== 1) throw new Error('一次查一个站，比如「' + command + ' 7港」。')
   const city = station(words[0])
   if (command === '跑商乘员') {
-    return [city + '相关乘员 · 名字后面是共振等级', ...relatedRoles(p, city),
-      '还没生效的技能也列在这里。发「跑商共振」看填法，等级填 0～5。'].join('\n')
+    return [city + '相关乘员 · 名字后面是已生效的跑商档位', ...relatedRoles(p, city),
+      '各档技能都列在这里。议价另查「跑商乘员 议价」。'].join('\n')
   }
+  // 编号始终按本站完整商品表排列，示例只选能改解锁状态的商品。
+  const editable: number[] = []
   const rows = tradeGoods[city].map((name, i) => {
     const key = city + '/' + name
-    const unlocked = p.unlocked[key] ?? (p.allUnlocked || BotConfig.productUnlockStatus[name] !== false)
-    const assumed = p.unlocked[key] == null && !p.allUnlocked
-    const state = (assumed ? '估' : '') + (unlocked ? '开' : '锁')
+    let state = '常驻'
+    if (needsTradeUnlock(city, name)) {
+      editable.push(i + 1)
+      state = isTradeGoodUnlocked(p, key) ? '已解锁' : '未解锁'
+    }
     return `${i + 1}. ${name} · ${state} · 投资${p.investments[key] ?? '—'} · 实测${p.buyLots[key] ?? '—'}`
   })
-  return [city + '商品 · 带「估」的沿用公共设置，— 表示没填', ...rows,
-    '按上面的编号改，比如「跑商解锁 ' + city + ' 1 2 -3」。'].join('\n')
+  if (!editable.length) return [city + '商品 · 全部常驻，— 表示没填', ...rows].join('\n')
+  const example = city + ' ' + editable.slice(0, 3).map((n, i, ids) => i === ids.length - 1 ? -n : n).join(' ')
+  return [city + '商品 · — 表示没填', ...rows,
+    '按编号改解锁，比如「跑商解锁 ' + example + '」。'].join('\n')
 }
 
 function numberIn(value: string, min: number, max: number, label: string) {
@@ -123,7 +145,7 @@ function editGoods(profile: TradeProfile, command: string, words: string[]) {
       continue
     }
     if (!city) {
-      const example = unlock ? '7港 1 2 -3' : investment ? '修格里 红茶5' : '修格里 红茶120'
+      const example = unlock ? '7港 7 8 -9' : investment ? '修格里 红茶5' : '修格里 红茶120'
       throw new Error(`先写交易站，再写商品，比如「${command} ${example}」。`)
     }
     if (words[i + 1] === '默认' || (!unlock && /^\d+$/.test(words[i + 1]))) word += words[++i]
@@ -132,15 +154,19 @@ function editGoods(profile: TradeProfile, command: string, words: string[]) {
     const inputName = reset ? word.slice(0, -2) : unlock ? word.replace(/^(?:未解锁|锁定|解锁|[+-])/, '') : match?.[1]
     // 简繁表会将“混凝土”的“混”转为“溷”。两边统一转换，落库始终用原名。
     const list = tradeGoods[city]
-    const goods = unlock && /^\d+$/.test(inputName)
+    const product = unlock && /^\d+$/.test(inputName)
       ? list[numberIn(inputName, 1, list.length, city + '商品编号') - 1]
       : list.find(name => name === inputName || toSimplified(name) === inputName)
-    if (!goods)
+    if (!product)
       throw new Error(`检查一下商品名${unlock ? '' : '和数值'}。发「跑商商品 ${city}」看本站卖哪些货。`)
-    const key = city + '/' + goods
+    const key = city + '/' + product
     if (reset) delete field[key]
-    else if (unlock) profile.unlocked[key] = !/^(?:未解锁|锁定|-)/.test(word)
-    else if (investment) profile.investments[key] = numberIn(match[2], 0, 20, '投资等级')
+    else if (unlock) {
+      const unlocked = !/^(?:未解锁|锁定|-)/.test(word)
+      if (needsTradeUnlock(city, product)) profile.unlocked[key] = unlocked
+      else if (unlocked) delete profile.unlocked[key]
+      else throw new Error(city + '的「' + product + '」是常驻商品，不能锁定。整条都没保存。发「跑商商品 ' + city + '」查看编号。')
+    } else if (investment) profile.investments[key] = numberIn(match[2], 0, tradeInvestment.maxLevel, '投资等级')
     else profile.buyLots[key] = numberIn(match[2], 1, 9999, '实测货量')
     needsGoods = false
   }
@@ -158,7 +184,9 @@ function editExcluded(profile: TradeProfile, word: string) {
 }
 
 function roleName(name: string) {
-  return tradeRoles.find(role => role.replace(/·/g, '') === name.replace(/·/g, ''))
+  const role = tradeRoles.find(role => role.replace(/·/g, '') === name.replace(/·/g, ''))
+  if (role && !tradeRoleTiers[role]) throw new Error(role + '的共振目前不影响普通双城跑商，无需设置。这条指令没有保存。')
+  return role
 }
 
 function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
@@ -167,7 +195,7 @@ function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
     profile.roles = {}
     return
   }
-  const match = /^(.+?)(\d+)(%|级)?$/.exec(word)
+  const match = /^(.+?)(\d+(?:\.\d+)?)(%|级)?$/.exec(word)
   if (match && match[3] !== '%') {
     const role = roleName(match[1])
     if (role) {
@@ -180,7 +208,7 @@ function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
     profile.roles[absent] = 0
     return
   }
-  if (rolesOnly) throw new Error('把共振等级写在乘员名后面，比如「跑商共振 朱利安3」。')
+  if (rolesOnly) throw new Error('几振就在乘员名后面写几，比如「跑商共振 朱利安3」。')
   if (/^(排除|恢复)/.test(word)) return editExcluded(profile, word)
   const count = books(word)
   if (count !== undefined) { profile.maxRestock = count; return }
@@ -190,24 +218,31 @@ function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
     const [, name, raw, unit] = match
     if (unit !== '%') {
       if (['仓', '货仓', '货舱', '容量'].includes(name) && !unit) { profile.maxLot = numberIn(raw, 1, 9999, '货仓'); return }
+      if (name === '贸易' || name === '贸易等级') { profile.tradeLevel = numberIn(raw, 1, 80, '贸易等级'); return }
       if (name === '全城') {
-        profile.defaultPrestige = numberIn(raw, 1, 20, '声望')
+        profile.defaultPrestige = numberIn(raw, 0, 20, '声望')
         profile.prestige = {}
         return
       }
       const city = cityName(name.replace(/声望$/, ''))
       const master = tradeCityMaster[city] ?? city
-      if (tradeMasters.includes(master)) { profile.prestige[master] = numberIn(raw, 1, 20, '声望'); return }
+      if (tradeMasters.includes(master)) { profile.prestige[master] = numberIn(raw, 0, 20, '声望'); return }
     }
     if (unit !== '级') {
-      const value = () => numberIn(raw, 0, 100, name)
+      const percent = () => {
+        if (!/^\d+(?:\.\d)?$/.test(raw) || Number(raw) > 20)
+          throw new Error('议价目标填 0 到 20，最多保留一位小数。')
+        return Number(raw)
+      }
       switch (name) {
-        case '加购': case '全局加购': profile.globalBonus = numberIn(raw, 0, 60, '全局加购'); return
-        case '砍': case '砍价': profile.bargainPercent = value(); return
-        case '抬': case '抬价': profile.raisePercent = value(); return
-        case '议价': profile.bargainPercent = profile.raisePercent = value(); return
-        case '砍疲劳': case '砍价疲劳': if (!unit) { profile.bargainFatigue = value(); return } break
-        case '抬疲劳': case '抬价疲劳': if (!unit) { profile.raiseFatigue = value(); return } break
+        case '加购': case '全局加购': case '全交易所进货量提升':
+          profile.globalBonus = numberIn(raw, 0, tradeInvestment.maxGlobalPercent, '全交易所进货量提升')
+          return
+        case '砍': case '砍价': profile.bargainPercent = percent(); return
+        case '抬': case '抬价': profile.raisePercent = percent(); return
+        case '议价': profile.bargainPercent = profile.raisePercent = percent(); return
+        case '砍疲劳': case '砍价疲劳': case '抬疲劳': case '抬价疲劳':
+          throw new Error('议价疲劳已按乘员共振自动计算。这条没保存，去掉疲劳再发一次，比如「跑商设置 贸易60 砍15 抬20」。')
       }
     }
   }
@@ -227,9 +262,9 @@ export function parseTradeEdit(profile: TradeProfile, command: string, args: str
   else if (command === '跑商设置' || command === '跑商共振') {
     for (let i = 0; i < words.length; i++) {
       let word = words[i]
-      if (/^\d+(?:%|级)?$/.test(words[i + 1])) word += words[++i]
+      if (/^\d+(?:\.\d+)?(?:%|级)?$/.test(words[i + 1])) word += words[++i]
       editSetting(draft, word, command === '跑商共振')
     }
-  } else throw new Error('没认出这条指令。发「跑商帮助」看用法。')
+  } else throw new Error('没认出这条指令。发「跑商配置帮助」看用法。')
   return draft
 }

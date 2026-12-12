@@ -6,7 +6,7 @@ import { intervalTime } from './utils/time'
 import axios from 'axios';
 import { GetPricesProducts } from './interfaces/get-prices';
 import { convertFirebaseDataToGetPricesData,convertFirebaseDataToGetPricesDataNew } from './utils/price-api-utils'
-import { calculateOneGraphBuyCombinations,getOneGraphRecommendation,calculateGeneralProfitIndex,getGameEventBuyMorePercent,getGameEventTaxVariation,getResonanceSkillBuyMorePercent,getResonanceSkillBuyMoreFlatAmount,getResonanceSkillTaxCutPercent } from './utils/route-page-utils'
+import { calculateOneGraphBuyCombinations,getOneGraphRecommendation,calculateGeneralProfitIndex,formatRoundTripLine,getGameEventBuyMorePercent,getGameEventTaxVariation,getResonanceSkillBuyMorePercent,getResonanceSkillBuyMoreFlatAmount,getResonanceSkillTaxCutPercent } from './utils/route-page-utils'
 import { BotConfig, BotConfigNoReturnBargain, BotConfigSteam, BotConfigNoReturnBargainSteam } from './interfaces/player-config';
 import { CITIES,CITIESSTEAM,CITY_BELONGS_TO } from './data/cicies';
 import { OnegraphRecommendations,OnegraphBuyCombinationStats,OnegraphTopProfit,OnegraphTopProfitItem,OnegraphTopProfitSortedBy } from './interfaces/route-page';
@@ -1326,9 +1326,8 @@ function get_generalProfitIndex(maxRestock, onegraphBuyCombinationsGo, onegraphB
   //console.log(topProfitsNoReturnBargain)
 
 
-  const top_str = top.maxRestock + "书路线 综合参考利润 " + top['generalProfitIndex'] + " " + top.fromCityRestock + "+" + top.toCityRestock + " " + top.Bargain + " " + top.fromCity + " 往返 " + top.toCity 
-
-  const low_top_str = low_top.maxRestock + "书路线 综合参考利润 " + low_top['generalProfitIndex'] + " " + low_top.fromCityRestock + "+" + low_top.toCityRestock + " " + low_top.Bargain + " " + low_top.fromCity + " 往返 " + low_top.toCity 
+  const top_str = formatRoundTripLine(top)
+  const low_top_str = formatRoundTripLine(low_top)
   //console.log(low_top)
   //console.log(low_top['generalProfitIndex'])
   //console.log(top_str)
@@ -1876,63 +1875,23 @@ async function refreshOfficialMarket(generation: number, checkpoint: () => void)
   let max_price = 0;
   let max_price_str = "";
 
-  var maxRestock_1 = get_generalProfitIndex(1, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  //console.log(maxRestock_1)
-  min = maxRestock_1.price > min ? maxRestock_1.price : min;
-  low_min = maxRestock_1.low_price > low_min ? maxRestock_1.low_price : low_min;
-  if (maxRestock_1.price > max_price) {
-    max_price = maxRestock_1.price;
-    max_price_str = maxRestock_1.top_str;
-  }
-  var maxRestock_2 = get_generalProfitIndex(2, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  min = maxRestock_2.price > min ? maxRestock_2.price : min;
-  low_min = maxRestock_2.low_price > low_min ? maxRestock_2.low_price : low_min;
-  if (maxRestock_2.price > max_price) {
-    max_price = maxRestock_2.price;
-    max_price_str = maxRestock_2.top_str;
-  }
-  var maxRestock_3 = get_generalProfitIndex(3, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  min = maxRestock_3.price > min ? maxRestock_3.price : min;
-  low_min = maxRestock_3.low_price > low_min ? maxRestock_3.low_price : low_min;
-  if (maxRestock_3.price > max_price) {
-    max_price = maxRestock_3.price;
-    max_price_str = maxRestock_3.top_str;
-  }
-  var maxRestock_4 = get_generalProfitIndex(4, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  min = maxRestock_4.price > min ? maxRestock_4.price : min;
-  low_min = maxRestock_4.low_price > low_min ? maxRestock_4.low_price : low_min;
-  if (maxRestock_4.price > max_price) {
-    max_price = maxRestock_4.price;
-    max_price_str = maxRestock_4.top_str;
-  }
-  var maxRestock_5 = get_generalProfitIndex(5, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  min = maxRestock_5.price > min ? maxRestock_5.price : min;
-  low_min = maxRestock_5.low_price > low_min ? maxRestock_5.low_price : low_min;
-  if (maxRestock_5.price > max_price) {
-    max_price = maxRestock_5.price;
-    max_price_str = maxRestock_5.top_str;
-  }
-  var maxRestock_6 = get_generalProfitIndex(6, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain,CITIES);
-  min = maxRestock_6.price > min ? maxRestock_6.price : min;
-  low_min = maxRestock_6.low_price > low_min ? maxRestock_6.low_price : low_min;
-  if (maxRestock_6.price > max_price) {
-    max_price = maxRestock_6.price;
-    max_price_str = maxRestock_6.top_str;
+  const rankings: string[] = [];
+  const lowRankings: string[] = [];
+  for (let books = 1; books <= BotConfig.onegraph.maxRestock; books++) {
+    const result = get_generalProfitIndex(books, onegraphBuyCombinationsGo, onegraphBuyCombinationsRt, onegraphBuyCombinationsRtNoBargain, CITIES);
+    min = result.price > min ? result.price : min;
+    low_min = result.low_price > low_min ? result.low_price : low_min;
+    if (result.price > max_price) {
+      max_price = result.price;
+      max_price_str = result.top_str;
+    }
+    rankings.push(result.top_str);
+    lowRankings.push(result.low_top_str);
   }
   small_output_str = small_output_str + max_price_str + "\n\n具体排行请使用指令 详细行情 查看";
   short_output_str = max_price_str.replace("路线 综合参考利润", "");
-  output_str = output_str + maxRestock_1.top_str + "\n";
-  output_str = output_str + maxRestock_2.top_str + "\n";
-  output_str = output_str + maxRestock_3.top_str + "\n";
-  output_str = output_str + maxRestock_4.top_str + "\n";
-  output_str = output_str + maxRestock_5.top_str + "\n";
-  output_str = output_str + maxRestock_6.top_str;
-  low_output_str = low_output_str + maxRestock_1.low_top_str + "\n";
-  low_output_str = low_output_str + maxRestock_2.low_top_str + "\n";
-  low_output_str = low_output_str + maxRestock_3.low_top_str + "\n";
-  low_output_str = low_output_str + maxRestock_4.low_top_str + "\n";
-  low_output_str = low_output_str + maxRestock_5.low_top_str + "\n";
-  low_output_str = low_output_str + maxRestock_6.low_top_str;
+  output_str += rankings.join("\n");
+  low_output_str += lowRankings.join("\n");
   marketState.refreshTime = ti ?? 0;
   marketState.interval = tiInterval ?? 0;
   marketState.failed = false;

@@ -228,6 +228,8 @@ for (const [server, createSnapshot, config, channelId, refreshName, cacheName] o
     assert.match(initialOutputs[2], /查询到商品红茶/);
     assert.match(initialOutputs[2], /688/);
     if (server === 'official') {
+      const rankings = Array.from(initialOutputs[1].matchAll(/(\d+)书路线 综合参考利润/g), match => Number(match[1]));
+      assert.deepEqual(rankings, [1, 2, 3, 4, 5, 6]);
       assert.match(initialOutputs[3], /查询到商品雪金锦袍/);
       assert.match(initialOutputs[3], /塔图站/);
     }

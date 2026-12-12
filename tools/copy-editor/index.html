@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文案编辑器 · 科伦巴商会</title>
+<link href="/style.css" rel="stylesheet">
+<script src="/rules.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true">文</span><div><h1>文案编辑器</h1><small>科伦巴商会 · 本地项目</small></div></div>
+  <div class="actions">
+    <span role="status" id="status">正在读取…</span>
+    <button id="locate" hidden>查看问题</button>
+    <button id="undo" disabled>撤销上次保存</button>
+    <button class="primary" id="save" disabled title="Ctrl + S">保存到本地</button>
+  </div>
+</header>
+<div id="alert" role="alert" hidden></div>
+<main>
+  <aside>
+    <div class="filters">
+      <label class="search"><span aria-hidden="true"></span><input type="search" aria-label="搜索文案" id="search" placeholder="粘贴 QQ 回复，或搜指令、场景"></label>
+      <select id="section" aria-label="按模块筛选"><option value="">所有模块</option></select>
+      <div class="count"><span id="total"></span><label><input type="checkbox" id="changed"> 只看改过的</label></div>
+    </div>
+    <nav id="list" aria-label="文案列表"></nav>
+  </aside>
+  <section class="area" id="detail" hidden>
+    <div class="heading">
+      <div><span id="group"></span><h2 id="title"></h2></div>
+      <button id="revert" disabled>还原本条</button>
+    </div>
+    <div class="work">
+      <div class="write">
+        <div class="row"><label for="content">编辑文字</label><span id="length"></span></div>
+        <textarea id="content" rows="8" maxlength="4096" spellcheck="false"></textarea>
+        <div class="locks" id="locks"></div>
+        <div id="issue" role="alert" hidden></div>
+        <details><summary>查看保存前的原文</summary><div id="before"></div></details>
+      </div>
+      <div class="read">
+        <div class="row"><b id="type">QQ 消息预览</b><small id="sample"></small></div>
+        <div class="chat">
+          <div class="incoming" id="incoming" hidden></div>
+          <div class="answer"><span class="avatar" aria-hidden="true">科</span><div class="message"><small id="speaker">科伦巴商会</small><div id="bubble"></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="bottom">
+      <small id="file"></small>
+      <p id="scope">只改本地源文件。构建并更新插件后，机器人才能用上新文案。</p>
+    </div>
+  </section>
+  <section class="empty" id="empty" hidden>没找到匹配的文案。试试短一点的关键词。</section>
+</main>
+<dialog id="confirm" aria-labelledby="prompt">
+  <form method="dialog">
+    <div class="dialogHead"><h2 id="prompt"></h2><button value="cancel" aria-label="关闭">×</button></div>
+    <div id="diff"></div>
+    <div class="dialogFoot"><p id="note"></p><div class="actions"><button value="cancel">取消</button><button class="primary" id="accept" value="yes">确认保存</button></div></div>
+  </form>
+</dialog>
+</body>
+</html>

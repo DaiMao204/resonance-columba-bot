@@ -731,6 +731,11 @@ export var resonanceskills_default = {
             }
         }
     },
+    // 梅贝尔 10001593：83900307、83900309 分别增加 10%、5%。各档记录累计值。
+    梅贝尔: {
+        "1": { buyMore: { all: 10 } },
+        "5": { buyMore: { all: 15 } }
+    },
     伊利亚德: {
         "1": {
             taxCut: {
@@ -921,7 +926,7 @@ export var resonanceskills_default = {
         "5": {
             buyMore: {
                 city: {
-                    阿妮塔发射中心: 29.995
+                    阿妮塔发射中心: 30
                 }
             },
             taxCut: {

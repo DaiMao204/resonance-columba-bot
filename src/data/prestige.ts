@@ -1,6 +1,16 @@
 import { PrestigeConfig } from "../interfaces/prestige";
 
 export const PRESTIGES: PrestigeConfig[] = [
+  // 国服 HomeStationFactory.repRewardList 首档与 1 级税率相同，尚无声望加购。
+  {
+    level: 0,
+    generalTax: 0.1,
+    specialTax: {
+      七号自由港: 0.07,
+      阿妮塔能源研究所: 0.07,
+    },
+    extraBuy: 0,
+  },
   {
     level: 1,
     generalTax: 0.1,

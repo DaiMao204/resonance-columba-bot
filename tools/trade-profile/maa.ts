@@ -1,4 +1,4 @@
-import { createTradeProfile, tradeCityMaster, tradeCities, tradeMasters, tradeRoles, tradeGoods } from '../../src/interfaces/trade-profile'
+import { createTradeProfile, needsTradeUnlock, tradeCityMaster, tradeCities, tradeMasters, tradeRoles, tradeGoods } from '../../src/interfaces/trade-profile'
 
 type Bag = Record<string, unknown>
 const bag = (value: unknown): Bag =>
@@ -25,7 +25,6 @@ export function readMaaAccount(text: string) {
   const profile = createTradeProfile()
   profile.maxRoles = false
   profile.allUnlocked = false
-  profile.defaultPrestige = 1
   const suggestions: Record<string, number> = {}
   const hasCapacity = integer(trade.cargo_capacity, 1, 9999)
   if (hasCapacity) profile.maxLot = trade.cargo_capacity as number
@@ -35,7 +34,7 @@ export function readMaaAccount(text: string) {
   for (const city of [...tradeMasters, ...tradeCities]) {
     const master = tradeCityMaster[city] ?? city
     const level = prestige[city]
-    if (tradeMasters.includes(master) && profile.prestige[master] == null && integer(level, 1, 20)) {
+    if (tradeMasters.includes(master) && profile.prestige[master] == null && integer(level, 0, 20)) {
       profile.prestige[master] = level
     }
   }
@@ -62,11 +61,14 @@ export function readMaaAccount(text: string) {
     const stock = bag(lots[city])
     const normal = []
     for (const good of tradeGoods[city] ?? []) {
-      const key = city + '/' + good
       const state = states[good] ?? locks[good]
-      if (state === 'normal' || state === true) {
+      const available = state === 'normal' || state === true
+      // 常驻商品仍参与整站货量校验，扫描缺失不代表玩家未解锁。
+      if (available) normal.push(good)
+      if (!needsTradeUnlock(city, good)) continue
+      const key = city + '/' + good
+      if (available) {
         profile.unlocked[key] = true
-        normal.push(good)
       } else if (state === 'locked' || state === 'missing' || state === false) {
         profile.unlocked[key] = false
         if (state === 'missing') missing++
@@ -84,7 +86,7 @@ export function readMaaAccount(text: string) {
         !normal.every(good => integer(stock[good], 1, 9999))) continue
     for (const good of normal) suggestions[city + '/' + good] = stock[good] as number
   }
-  if (!hasCapacity && !profile.excluded.length && ![profile.prestige, profile.roles, profile.unlocked].some(x => Object.keys(x).length)) {
+  if (!hasCapacity && !profile.excluded.length && ![profile.prestige, profile.roles, profile.unlocked, suggestions].some(x => Object.keys(x).length)) {
     throw new Error('文件里没找到跑商数据。先用 MaaResonance 读取账号，再选一次文件。')
   }
   return { profile, suggestions, missing, hasCapacity }

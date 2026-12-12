@@ -23,24 +23,33 @@ const codec = catalog => load(source, id => {
   assert.equal(id, '../interfaces/trade-profile')
   return catalog
 })
-const { createTradeProfile: fresh, tradeMasters, tradeCities, tradeRoles, tradeGoods } = profile
-const { encodeTradeCode: encode, decodeTradeCode: decode, validateTradeProfile: validate } = codec(profile)
+const { createTradeProfile: fresh, tradeMasters, tradeCities, tradeRoles, tradeGoods, tradeUnlockGoods } = profile
+const { encodeTradeCode: encode, decodeTradeCode: decode, validateTradeProfile: validate, splitTradeLink, tradeProfileLink } = codec(profile)
 const goods = tradeCities.flatMap(city => tradeGoods[city].map(name => city + '/' + name))
-const defaultsR1 = 'R1.WAIDCgAUFBQUAAAAAAAAAAAAAAAAAMozrbs'
+const legacyR1 = 'R1.4QAGAAAUFBQUAAAAAAAAAAAAAAAAAAJFWZc'
+const defaultsR1 = 'R1.4QAGAAAUFAEAQAAAAAAAAAAAAAAAAI1PrUc'
 const table = (keys, value) => Object.fromEntries(keys.map((key, i) => [key, value(i)]))
 function fullProfile() {
   return {
     maxLot: 9999, maxRestock: 0, defaultPrestige: 20,
     maxRoles: true, redTea: true, allUnlocked: true,
-    globalBonus: 60, bargainPercent: 0, raisePercent: 100, bargainFatigue: 100, raiseFatigue: 0,
+    globalBonus: 60, bargainPercent: 0, raisePercent: 20, tradeLevel: 80,
     prestige: table(tradeMasters, i => i % 20 + 1), roles: table(tradeRoles, i => i % 6),
-    excluded: [...tradeCities], unlocked: table(goods, i => i % 2 === 0),
+    excluded: [...tradeCities], unlocked: table(tradeUnlockGoods, i => i % 2 === 0),
     investments: table(goods, i => i % 21), buyLots: table(goods, i => 9999 - i),
   }
 }
 
-test('R1 default fixture stays readable and independently allocated', () => {
+test('新档案默认 225 仓、声望 0 级、往返最多 6 本，旧 R1 保留原值', () => {
   const p = fresh()
+  assert.equal(p.maxLot, 225)
+  assert.equal(p.maxRestock, 6)
+  assert.equal(p.defaultPrestige, 0)
+  assert.equal(p.tradeLevel, 1)
+  assert.deepEqual(decode(legacyR1), p)
+  assert.deepEqual(decode('R1.WAIDCgAUFBQUAAAAAAAAAAAAAAAAAMozrbs'), { ...p, maxLot: 600, maxRestock: 3, defaultPrestige: 10 })
+  assert.deepEqual(decode('R1.WAIGCgAUFBQUAAAAAAAAAAAAAAAAAGu_L-E'), { ...p, maxLot: 600, defaultPrestige: 10 })
+  assert.deepEqual(decode('R1.WAIGAAAUFBQUAAAAAAAAAAAAAAAAAFlLGik'), { ...p, maxLot: 600 })
   assert.equal(encode(p), defaultsR1)
   assert.deepEqual(decode(defaultsR1), p)
   p.roles.朱利安 = 3
@@ -50,11 +59,81 @@ test('R1 default fixture stays readable and independently allocated', () => {
   assert.deepEqual(fresh().excluded, [])
 })
 
+test('旧数据库和链接迁移为贸易 1 级，去掉两项疲劳，仅对合法旧幅度截到 20%', () => {
+  const { tradeLevel, ...base } = fresh()
+  const old = Object.freeze({ ...base, bargainPercent: 20.1, raisePercent: 99.8, bargainFatigue: 10, raiseFatigue: 20 })
+  const url = 'https://example.invalid/cn/trade-profile.html#profile=R1.4QAGAAAUYwoUgIEAAAAAAAAAAAAAAAA2V2sY'
+  const migrated = validate(old)
+  assert.deepEqual(migrated, fresh())
+  assert.deepEqual(decode(splitTradeLink(url).code), migrated)
+  assert.equal(encode(migrated), defaultsR1)
+  assert.deepEqual(decode('R1.4QAGAAADAggIgBEAAAAAAAAAAAAAAAC0eZF4'), { ...fresh(), bargainPercent: 3.1, raisePercent: 2.1 })
+  assert.deepEqual(decode('R1.4QAGAABkAGQAAAAAAAAAAAAAAAAAAEKebcY'), { ...fresh(), raisePercent: 0 })
+  assert.deepEqual(validate({ ...old, bargainPercent: 12.3, raisePercent: 0 }), { ...fresh(), bargainPercent: 12.3, raisePercent: 0 })
+  for (const bad of [
+    base, { ...base, bargainFatigue: 8 }, { ...base, raiseFatigue: 8 }, { ...old, tradeLevel },
+    { ...old, bargainFatigue: 101 }, { ...old, raiseFatigue: -1 }, { ...old, bargainFatigue: 2.5 },
+    { ...old, bargainPercent: 100.1 }, { ...old, raisePercent: 22.11 }, { ...old, bargainPercent: '33' },
+    { ...old, raisePercent: -1 }, { ...old, tradeLevel: undefined }, { ...old, uid: 123 },
+  ]) assert.throws(() => validate(bad))
+})
+
+test('旧 R1 和数据库档案只移除常驻商品的解锁标记，保留货量、投资和其他商品的锁定状态', () => {
+  const oldCode = 'R1.WAIDCgAUFBQUAAAAAAADAF7bjXgAOmj7ggFX0e_CAAEAXtuNeHsAAQBe2414AwAAKGk0OQ'
+  const old = {
+    ...fresh(), maxLot: 600, maxRestock: 3, defaultPrestige: 10,
+    unlocked: { '修格里城/红茶': false, '七号自由港/啤酒': true, '修格里城/发动机': false },
+    investments: { '修格里城/红茶': 3 }, buyLots: { '修格里城/红茶': 123 },
+  }
+  const expected = { ...old, unlocked: { '修格里城/发动机': false } }
+  assert.deepEqual(decode(oldCode), expected)
+  assert.deepEqual(validate(old), expected)
+  assert.equal(encode(old), encode(expected))
+  assert.equal(old.unlocked['修格里城/红茶'], false)
+})
+
+test('R1 保持固定字节偏移，只为带小数的目标追加一个字节', () => {
+  const bytes = code => Buffer.from(code.slice(3), 'base64url')
+  for (const [bargainPercent, raisePercent, tenths] of [
+    [3.1, 2.1, 0x11], [0.1, 20, 0x01], [20, 0.9, 0x90], [19.9, 19.8, 0x89], [0, 20, 0],
+  ]) {
+    for (const base of [fresh(), fullProfile()]) {
+      const p = { ...base, bargainPercent, raisePercent }
+      const code = encode(p)
+      const raw = bytes(code)
+      const old = bytes(encode(base))
+      assert.equal(raw[7], base.tradeLevel)
+      assert.equal(raw[8], 0)
+      assert.equal(raw[9] & 0x40, 0x40)
+      assert.equal(raw.length, old.length + (tenths ? 1 : 0))
+      assert.equal(raw[9], old[9] | (tenths ? 0x80 : 0))
+      if (tenths) assert.equal(raw[10], tenths)
+      const decoded = decode(code)
+      assert.deepEqual(decoded, p)
+      assert.equal(encode(decoded), code)
+    }
+  }
+})
+
+test('配置链接只使用片段，完整档案可读回，旧档案参数会被替换', () => {
+  const base = 'https://example.invalid/cn/trade-profile.html?lang=zh#settings'
+  const link = tradeProfileLink(base + '&profile=R1.old', fullProfile())
+  assert.equal(link.split('#')[0], base.split('#')[0])
+  assert.equal(link.split('&profile=').length, 2)
+  const { url, code } = splitTradeLink(link)
+  assert.equal(url.href, base)
+  assert.deepEqual(decode(code), fullProfile())
+  assert.equal(splitTradeLink(base).code, undefined)
+  for (const broken of [base + '&profile=', link + '&profile=' + defaultsR1, link.slice(0, -1)]) {
+    assert.throws(() => decode(splitTradeLink(broken).code))
+  }
+})
+
 test('R1 preserves explicit zero, locked goods, per-station stock and independent flags', () => {
   const p = {
-    ...fresh(), maxLot: 1, maxRestock: 10, defaultPrestige: 1,
-    prestige: { 修格里城: 20, 七号自由港: 1 }, roles: { 朱利安: 3, 波克士: 5, 露比: 0 },
-    unlocked: { '修格里城/发动机': false, '修格里城/红茶': true },
+    ...fresh(), maxLot: 1, maxRestock: 10, defaultPrestige: 1, tradeLevel: 43,
+    prestige: { 修格里城: 20, 七号自由港: 0 }, roles: { 朱利安: 3, 波克士: 5, 露比: 0 },
+    unlocked: { '修格里城/发动机': false, '修格里城/汽配零件': true },
     investments: { '修格里城/红茶': 0, '铁盟哨站/弹丸加速装置': 20 },
     buyLots: { '修格里城/弹丸加速装置': 1, '铁盟哨站/弹丸加速装置': 9999 },
     excluded: ['海角城', '汇流塔'],
@@ -107,8 +186,13 @@ test('existing IDs survive catalog reordering and additions, unsupported IDs fai
 
 test('profile validation rejects out-of-range values, unknown names and extra identifiers', () => {
   const bad = [
-    { maxLot: 0 }, { maxLot: 10000 }, { maxRestock: 11 }, { defaultPrestige: 0 },
+    { maxLot: 0 }, { maxLot: 10000 }, { maxRestock: 11 }, { defaultPrestige: -1 }, { defaultPrestige: 21 },
     { globalBonus: 61 }, { bargainPercent: -1 }, { raisePercent: 101 },
+    { tradeLevel: 0 }, { tradeLevel: 81 }, { tradeLevel: 1.1 }, { tradeLevel: '1' }, { tradeLevel: undefined },
+    { bargainPercent: 20.1 }, { raisePercent: 20.1 }, { bargainPercent: 100 }, { raisePercent: 100 },
+    { bargainPercent: -0.1 }, { raisePercent: 100.1 }, { bargainPercent: 3.11 }, { raisePercent: 2.01 },
+    { bargainPercent: '3.1' }, { raisePercent: NaN }, { bargainPercent: Infinity },
+    { bargainFatigue: 8.1 }, { raiseFatigue: 8.1 }, { globalBonus: 1.5 }, { defaultPrestige: 1.1 },
     { bargainFatigue: NaN }, { raiseFatigue: Infinity }, { maxLot: 1.1 }, { maxLot: '600' },
     { maxRoles: 'false' }, { allUnlocked: 0 }, { redTea: null },
     { roles: [] }, { unlocked: null }, { prestige: { 铁盟哨站: 3 } }, { prestige: { 海角城: 21 } },
@@ -149,16 +233,34 @@ function signed(body) {
 test('well-checksummed R1 records still enforce bounds, identity and lengths', () => {
   const body = p => Buffer.from(encode({ ...fresh(), ...p }).slice(3), 'base64url').subarray(0, -4)
   const blank = body({})
+  const legacy = () => Buffer.from(legacyR1.slice(3), 'base64url').subarray(0, -4)
+  const fractional = () => body({ bargainPercent: 3.1, raisePercent: 2.1 })
   assert.equal(signed(blank), defaultsR1)
   const malformed = [
     blank.subarray(0, -1), Buffer.concat([blank, Buffer.of(0)]),
     body({}).fill(0, 0, 2),          // invalid capacity
     body({}).fill(11, 2, 3),         // restock limit
+    body({}).fill(0, 7, 8),          // trade level below 1
+    body({}).fill(81, 7, 8),         // trade level above 80
+    body({}).fill(1, 8, 9),          // nonzero reserved byte
+    body({}).fill(21, 5, 6),         // new record must not silently truncate
+    legacy().fill(101, 5, 6),        // legacy target above 100
+    legacy().fill(101, 7, 8),        // invalid legacy bargain fatigue
+    legacy().fill(101, 8, 9),        // invalid legacy raise fatigue
     body({}).fill(8, 9, 10),         // unsupported switch
+    body({}).fill(0x80, 9, 10),      // missing tenths byte
+    fractional().fill(0x88, 9, 10),  // unsupported switch with tenths
+    fractional().fill(0, 9, 10),     // tenths without flag
+    fractional().fill(0, 10, 11),    // redundant zero tenths
+    fractional().fill(0x1a, 10, 11), // invalid bargain digit
+    fractional().fill(0xa1, 10, 11), // invalid raise digit
+    fractional().fill(20, 5, 6),     // bargain 20.1%
+    fractional().fill(20, 6, 7),     // raise 20.1%
+    fractional().fill(0x80, 9, 10).fill(100, 6, 7), // legacy raise 100.1%
     body({}).fill(255, 10, 12),      // impossible number of overrides
     body({ roles: { 朱利安: 3 } }).fill(0, 14, 18),     // unknown name
     body({ roles: { 朱利安: 3 } }).fill(6, 18, 19),     // beyond max resonance
-    body({ unlocked: { '修格里城/红茶': true } }).fill(2, 20, 21),
+    body({ unlocked: { '修格里城/发动机': true } }).fill(2, 20, 21),
     body({ buyLots: { '修格里城/红茶': 300 } }).fill(255, 22, 24),
     body({ investments: { '修格里城/红茶': 1 } }).fill(21, 24, 25),
     body({ excluded: ['海角城'] }).fill(0, 26, 27),

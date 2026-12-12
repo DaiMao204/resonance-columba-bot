@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>列车长跑商档案 · 雷索纳斯</title>
+<style>
+*{box-sizing:border-box}
+:root{--green:#096759;--ink:#173139;--muted:#52676a;--line:#d8e1dd;--paper:#fff;--pale:#edf6f1}
+body{margin:0;background:#f3f4ef;color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+h1,h2,p,dl{margin:0}h1{font-size:clamp(25px,4vw,34px);letter-spacing:.04em}h2{font-size:19px}
+p,small,dt{color:var(--muted);font-size:14px}p{margin:6px 0 14px}strong{font-weight:650}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid #c3d1cc;background:white;border-radius:8px;padding:8px 10px;min-width:0}
+input,select,textarea{width:100%;font-size:16px}
+button,summary,select,input[type=checkbox]{cursor:pointer}
+button{color:var(--green);font-weight:600}button:hover{background:var(--pale)}
+.primary{color:white;background:var(--green);border-color:var(--green)}.primary:hover{background:#034d44}
+:focus-visible{outline:3px solid #dc9130;outline-offset:2px}
+input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--green)}
+label{display:grid;gap:5px;min-width:0}
+.check,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.check{padding:7px 0}.right{margin-left:auto}
+header{background:#153c3e;color:white;border-bottom:4px solid #e5ac55}
+.wrap{width:min(1040px,94%);margin:auto}
+header .wrap{padding:30px 0 23px}header p{color:#cfdfdb;margin:5px 0 0}
+.kicker{color:#f5ce8c;font-weight:600;letter-spacing:.12em;display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:7px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start;padding:20px 0 60px}
+section,details,aside,dialog{background:var(--paper);border-radius:14px;border:1px solid var(--line)}
+section,aside,dialog{padding:20px}
+details,section{margin-bottom:12px}
+summary{display:flex;align-items:center;gap:10px;list-style:none;padding:17px 20px;font-size:17px;font-weight:650}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'＋';margin-left:auto;color:var(--green)}
+details[open]>summary:after{content:'－'}
+summary span{color:var(--green);font:600 13px/1 monospace}
+details>div{padding:0 20px 20px}
+.grid,.roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#notice:not(:empty){background:var(--pale);padding:12px;border-radius:8px;margin-top:14px;white-space:pre-line}
+.master,.item,.role{border-top:1px solid var(--line);padding:12px 0}
+.master .row:first-child{justify-content:space-between}.master input[type=number]{width:106px}
+.roles{gap:0 20px}.role{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.role select{width:87px}.item{display:grid;grid-template-columns:minmax(0,1fr) 90px 80px 100px;align-items:center;gap:8px}
+.item label{font-size:13px;gap:2px}.item select,.item input{padding:7px 5px}
+.item .use{font-size:13px;display:block;padding:4px;margin-top:4px}
+aside{position:sticky;top:20px}dl{margin:8px 0 18px}dl>div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px dashed var(--line);padding:9px 0}dd{margin:0;font-weight:600}
+#generate{width:100%;padding:12px 6px}aside p{margin:12px 0 0}
+dialog{color:var(--ink);width:min(94%,520px)}dialog::backdrop{background:#102c35a8}
+textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monospace}
+[hidden]{display:none!important}
+@media(max-width:800px){
+  main{display:block;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+  aside{position:fixed;inset:auto 0 0;display:flex;align-items:center;gap:12px;border-radius:0;padding:12px 4% calc(12px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #1731390a}
+  aside h2,aside p,dl>div:nth-child(n+3){display:none}
+  dl{margin:0;flex:1}dl>div{padding:0;border:none}#generate{width:49%}
+  header .wrap{padding:20px 0 16px}section,summary{padding:15px}details>div{padding:0 15px 14px}
+}
+@media(max-width:540px){
+  .roles{grid-template-columns:1fr}.role{padding:7px 0}
+  .item{grid-template-columns:1.1fr 1fr 1fr}.item>div{grid-column:1/-1}
+  .item .use{display:inline-block;margin:0 0 0 6px}
+  .grid{gap:10px}summary{font-size:16px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="kicker">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <rect x="5" y="2" width="16" height="18" rx="4"/><path d="M6 6h14M6 13h14M13 6v7M9 20l-4 4M17 20l4 4M8 23h10M9 16.5h.5M16 16.5h.5"/>
+    </svg> 雷索纳斯 · 官服双城
+  </div>
+  <h1>列车长跑商档案</h1>
+  <p>先填货仓和大多数城市的声望。哪座城等级不同，再单独改。填好后回到给你开通权限的 QQ 群使用，只有跑商管理员能私聊导入。</p>
+</div></header>
+<main class="wrap">
+<div>
+  <section>
+    <div class="row"><h2>载入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
+    <p>第一次填可以跳过。想改旧档案，发「跑商导出」，按提示操作，再把机器人的回复粘贴到这里。发到群里的档案码，群友也能读。</p>
+    <p>用 MaaResonance 的话，也可以选 config/accounts 下的账号 JSON。文件只在本机读取，档案码里没有游戏 UID。关掉网页后，这里不会保留你的设置。</p>
+    <div class="row">
+      <input type="file" accept=".json,application/json" id="file" hidden>
+      <button type="button" id="choose">读取 Maa 账号 JSON</button>
+      <button type="button" id="paste">粘贴档案码</button>
+    </div>
+    <noscript>这个表单需要 JavaScript。请在浏览器里启用 JavaScript 后重新打开。</noscript>
+    <div id="notice" role="status"></div>
+  </section>
+  <form id="profile" novalidate autocomplete="off">
+    <details open><summary><span>01</span>基础设置</summary><div>
+      <div class="grid">
+        <label>可用仓容<input type="number" id="maxLot" min="1" max="9999" inputmode="numeric" required></label>
+        <label>往返用书上限<input type="number" id="maxRestock" min="0" max="10" inputmode="numeric" required></label>
+        <label>默认声望等级<input type="number" id="defaultPrestige" min="1" max="20" inputmode="numeric" required></label>
+        <label>全局加购 (%)<input type="number" id="globalBonus" min="0" max="60" inputmode="numeric" required></label>
+      </div>
+      <p>声望填 1～20 级。用书上限是去程和回程的总数，不用书就填 0。</p>
+      <p>全局加购只填所有交易站都有的加成（0～60%）。声望、乘员和单品投资会另算，别重复加。</p>
+      <label class="check"><input id="redTea" type="checkbox">启用「红茶战争」活动</label>
+    </div></details>
+    <details><summary><span>02</span>城市声望与可去站点</summary><div>
+      <p>声望留空就用默认等级，附属站跟主城走。还没开放或不想去的站点，取消勾选就行。</p>
+      <button type="button" id="uniform">所有城市改用默认声望</button>
+      <div id="cities"></div>
+    </div></details>
+    <details><summary><span>03</span>乘员共振</summary><div>
+      <label class="check"><input type="checkbox" id="maxRoles">未单独设置的乘员按满共振算</label>
+      <p>不勾选时默认 0 级。已有的乘员选实际共振等级，没抽到的选 0 级。</p>
+      <div class="row">
+        <input type="search" id="search" placeholder="搜索乘员" aria-label="搜索乘员">
+        <label class="check"><input type="checkbox" id="editedOnly">只看填过的乘员</label>
+        <button type="button" id="clearRoles" class="right">清空单独填写的共振</button>
+      </div>
+      <div id="roles" class="roles"></div>
+      <p id="noRoles" hidden>没找到乘员，试试换个关键词或取消筛选。</p>
+    </div></details>
+    <details><summary><span>04</span>商品解锁、投资与实测货量</summary><div>
+      <label class="check"><input type="checkbox" id="allUnlocked">默认所有商品都已解锁</label>
+      <p>不勾选就沿用机器人的公共解锁设置。单独填过的商品以你填的为准。同一种货在不同站要分开填。</p>
+      <p>投资填 0～20 级，目前按每级多买 5% 估算。</p>
+      <p>还没买货、没用书时，一批能买多少，实测量就填多少。填了就用这个数，不再叠加加购。拿不准就留空，让机器人估算。</p>
+      <label>交易站<select id="station"></select></label>
+      <div id="items"></div>
+    </div></details>
+    <details><summary><span>05</span>议价设置</summary><div class="grid">
+      <label>砍价幅度 (%)<input type="number" id="bargainPercent" min="0" max="100" inputmode="numeric" required></label>
+      <label>砍价疲劳<input type="number" id="bargainFatigue" min="0" max="100" inputmode="numeric" required></label>
+      <label>抬价幅度 (%)<input type="number" id="raisePercent" min="0" max="100" inputmode="numeric" required></label>
+      <label>抬价疲劳<input type="number" id="raiseFatigue" min="0" max="100" inputmode="numeric" required></label>
+    </div></details>
+  </form>
+</div>
+<aside>
+  <h2>当前档案</h2>
+  <dl>
+    <div><dt>可去站点</dt><dd id="countCities"></dd></div>
+    <div><dt>往返用书上限</dt><dd id="books"></dd></div>
+    <div><dt>单独设置声望</dt><dd id="countPrestige"></dd></div>
+    <div><dt>单独设置共振</dt><dd id="countRoles"></dd></div>
+    <div><dt>已填商品</dt><dd id="countItems"></dd></div>
+  </dl>
+  <button type="submit" form="profile" id="generate" class="primary">生成 QQ 导入指令</button>
+  <p>发到群里的档案码会公开你的跑商设置。想只改几项，也可以在群里发「跑商帮助」，直接用指令改。</p>
+</aside>
+</main>
+<dialog id="codeDialog" aria-labelledby="codeTitle">
+  <h2 id="codeTitle"></h2>
+  <p id="hint"></p>
+  <textarea rows="5" id="code" maxlength="8300" aria-label="跑商档案码" autofocus spellcheck="false"></textarea>
+  <p role="status" id="status"></p>
+  <div class="row">
+    <button type="button" id="close">关闭</button>
+    <button type="button" class="right primary" id="act"></button>
+  </div>
+</dialog>
+<script>/* editor */</script>
+</body>
+</html>

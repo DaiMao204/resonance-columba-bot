@@ -14,6 +14,7 @@ import {
   PlayerConfigEvents
 } from "../interfaces/player-config";
 import { Product } from "../interfaces/product";
+import type { ResonanceSkills } from "../interfaces/role-skill";
 import {
   Buy,
   CityGroupedExchanges,
@@ -32,6 +33,40 @@ export const calculateGeneralProfitIndex = (profit: number, fatigue: number, res
   const index = profit / (fatigue + restock * GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONSTANT);
   return Math.round(index);
 };
+
+// 普通双城的卖出税只针对差价，买入税针对买价。保留原来的运算及取整顺序。
+export function ordinaryUnitProfit(buyPrice: number, sellPrice: number, buyTax: number, sellTax: number) {
+  const difference = sellPrice - buyPrice;
+  return Math.round(difference - difference * sellTax - buyPrice * buyTax);
+}
+
+// 输入按单件净利降序排列。公用行情计算到 50 本，个人查询只计算到自己的上限。
+export function loadOneGraphCargo(
+  products: Pick<OnegraphPriceDataItem, "name" | "singleProfit" | "buyLot">[],
+  maxLot: number,
+  fatigue: number,
+  restock: number,
+  previous?: OnegraphBuyCombinationStats,
+): OnegraphBuyCombinationStats {
+  const combinations: OnegraphBuy[] = [];
+  let usedLot = 0;
+  let profit = 0;
+  for (const product of products) {
+    if (usedLot >= maxLot) break;
+    const availableLot = product.buyLot * (restock + 1);
+    const buyLot = Math.min(maxLot - usedLot, availableLot);
+    const itemProfit = product.singleProfit * buyLot;
+    usedLot += buyLot;
+    profit += itemProfit;
+    combinations.push({ buyLot, name: product.name, profit: itemProfit, availableLot });
+  }
+  return {
+    combinations, profit, restock, fatigue, usedLot,
+    profitPerFatigue: Math.round(profit / fatigue),
+    generalProfitIndex: calculateGeneralProfitIndex(profit, fatigue, restock),
+    lastNotWastingRestock: previous?.profit === profit ? previous.lastNotWastingRestock : restock,
+  };
+}
 
 const getProductsOfCity = (city: CityName) => PRODUCTS.filter((product) => product.buyPrices[city]);
 
@@ -519,23 +554,13 @@ export const calculateOneGraphBuyCombinations = (
           const raise = barginDisabled ? 0 : raisePercent ?? 0;
           sellPrice = Math.round(sellPrice * (1 + raise / 100));
 
-          // calculate profit
-          let singleProfit = sellPrice - buyPrice;
-
           // get prestiged tax
           let sellTaxRate = sellPrestige.specialTax[toCityMaster] ?? sellPrestige.generalTax;
 
           // sum all tax variation
           sellTaxRate += sellResonanceSkillTaxCutPercent;
 
-          // deduct sell tax, it applies to (sell price - buy price before buy tax)
-          singleProfit -= singleProfit * sellTaxRate;
-
-          // deduct buy tax from profit
-          singleProfit -= buyPrice * it.buyTaxRate;
-
-          // round
-          singleProfit = Math.round(singleProfit);
+          const singleProfit = ordinaryUnitProfit(buyPrice, sellPrice, it.buyTaxRate, sellTaxRate);
 
           // skip if loss
           if (singleProfit <= 0) {
@@ -564,61 +589,13 @@ export const calculateOneGraphBuyCombinations = (
     for (const toCity in pricesData[fromCity]) {
       const priceData: OnegraphPriceDataItem[] = pricesData[fromCity][toCity]; // sorted
 
+      let fatigue = findFatigue(fromCity, toCity, roles) ?? 0;
+      if (!barginDisabled) fatigue += bargainFatigue + raiseFatigue;
+      buyCombinations[fromCity] ??= {};
+      const legs: Record<number, OnegraphBuyCombinationStats> = {};
+      buyCombinations[fromCity][toCity] = legs;
       for (let restock = 0; restock <= 50; restock++) {
-        // start buying from the most profitable product, until maxLot is reached
-        let usedLot = 0;
-        let productIndex = 0;
-        const buyCombination: OnegraphBuy[] = [];
-        while (usedLot < maxLot && productIndex < priceData.length) {
-          const pdt = priceData[productIndex];
-          const availableLot = pdt.buyLot * (restock + 1);
-          const buyLot = Math.min(maxLot - usedLot, availableLot);
-          usedLot += buyLot;
-          buyCombination.push({
-            buyLot,
-            name: pdt.name,
-            profit: pdt.singleProfit * buyLot,
-            availableLot,
-          });
-          productIndex++;
-        }
-
-        buyCombinations[fromCity] = buyCombinations[fromCity] ?? {};
-        buyCombinations[fromCity][toCity] = buyCombinations[fromCity][toCity] ?? {};
-
-        const totalProfit = buyCombination.reduce((acc, it) => acc + it.profit, 0);
-        let fatigue = findFatigue(fromCity, toCity, roles) ?? 0;
-        if (!barginDisabled) {
-          fatigue += bargainFatigue + raiseFatigue;
-        }
-
-        // if current profit equals the profit of the last restock, then it is wasting restock
-        let lastNotWastingRestock = restock;
-        const wastingRestock = restock > 0 && totalProfit === buyCombinations[fromCity][toCity][restock - 1]?.profit;
-        if (wastingRestock) {
-          // find the last not wasting restock
-          const lastCombination = buyCombinations[fromCity][toCity][restock - 1];
-          if (lastCombination.lastNotWastingRestock === restock - 1) {
-            // this means the last restock is not wasting
-            lastNotWastingRestock = restock - 1; // so for the current restock count, restock - 1 is the last not wasting restock
-          } else {
-            // if the last restock is wasting, then the last not wasting restock is the same as the last one
-            lastNotWastingRestock = lastCombination.lastNotWastingRestock;
-          }
-        }
-
-        const generalProfitIndex = calculateGeneralProfitIndex(totalProfit, fatigue, restock);
-
-        buyCombinations[fromCity][toCity][restock] = {
-          combinations: buyCombination,
-          profit: totalProfit,
-          restock,
-          fatigue,
-          profitPerFatigue: Math.round(totalProfit / fatigue),
-          generalProfitIndex,
-          usedLot,
-          lastNotWastingRestock,
-        };
+        legs[restock] = loadOneGraphCargo(priceData, maxLot, fatigue, restock, legs[restock - 1]);
       }
     }
   }
@@ -675,7 +652,10 @@ export const getOneGraphRecommendation = (
   return results;
 };
 
-export const getResonanceSkillBuyMorePercent = (roles: PlayerConfigRoles, product: Product, fromCity: CityName) => {
+export const getResonanceSkillBuyMorePercent = (
+  roles: PlayerConfigRoles, product: Product, fromCity: CityName,
+  skills: Record<string, ResonanceSkills> = ROLE_RESONANCE_SKILLS,
+) => {
   // get role resonance skill buy more percent
   let resonanceSkillBuyMorePercent = 0;
   for (const roleName in roles) {
@@ -687,7 +667,7 @@ export const getResonanceSkillBuyMorePercent = (roles: PlayerConfigRoles, produc
     }
 
     // get resonance skill for this role and level
-    const rollResonances = ROLE_RESONANCE_SKILLS[roleName];
+    const rollResonances = skills[roleName];
     const skill = rollResonances?.[level];
     if (!skill) {
       console.warn(`Resonance skill not found for ${roleName} level ${level}`);
@@ -709,7 +689,10 @@ export const getResonanceSkillBuyMorePercent = (roles: PlayerConfigRoles, produc
   return resonanceSkillBuyMorePercent;
 };
 
-export const getResonanceSkillBuyMoreFlatAmount = (roles: PlayerConfigRoles, product: Product) => {
+export const getResonanceSkillBuyMoreFlatAmount = (
+  roles: PlayerConfigRoles, product: Product,
+  skills: Record<string, ResonanceSkills> = ROLE_RESONANCE_SKILLS,
+) => {
   let resonanceSkillBuyMoreFlatAmount = 0;
   for (const roleName in roles) {
     const playerRole = roles[roleName];
@@ -718,7 +701,7 @@ export const getResonanceSkillBuyMoreFlatAmount = (roles: PlayerConfigRoles, pro
       continue;
     }
 
-    const rollResonances = ROLE_RESONANCE_SKILLS[roleName];
+    const rollResonances = skills[roleName];
     const skill = rollResonances?.[level];
     if (!skill) {
       console.warn(`Resonance skill not found for ${roleName} level ${level}`);
@@ -762,7 +745,10 @@ export const getGameEventTaxVariation = (product: Product, fromCity: CityName, e
   return eventTaxVariation;
 };
 
-export const getResonanceSkillTaxCutPercent = (roles: PlayerConfigRoles, fromCity: CityName) => {
+export const getResonanceSkillTaxCutPercent = (
+  roles: PlayerConfigRoles, fromCity: CityName,
+  skills: Record<string, ResonanceSkills> = ROLE_RESONANCE_SKILLS,
+) => {
   let resonanceSkillTaxCutPercent = 0;
   for (const roleName in roles) {
     // player's role's data
@@ -773,7 +759,7 @@ export const getResonanceSkillTaxCutPercent = (roles: PlayerConfigRoles, fromCit
     }
 
     // get resonance skill for this role and level
-    const rollResonances = ROLE_RESONANCE_SKILLS[roleName];
+    const rollResonances = skills[roleName];
     const skill = rollResonances?.[level];
     if (!skill) {
       console.warn(`Resonance skill not found for ${roleName} level ${level}`);

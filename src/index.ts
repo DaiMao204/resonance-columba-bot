@@ -17,6 +17,8 @@ import { cityItems_set } from './data/cicies';
 import { toSimplified } from './utils/chinese';
 import { findFatigue } from './data/fatigue';
 import { PRESTIGES } from './data/prestige';
+import { DEFAULT_TRADE_PROFILE_URL, registerPersonalTrade, isPersonalTradeMessage } from './personal-trade';
+import { TRADE_OWNER_QQ } from './trade-access';
 
 export const name = 'resonance-columba-bot'
 
@@ -35,6 +37,7 @@ export interface Config {
   ErrorItemList: Array<string>
   SteamOpen: boolean
   SteamTeamList: Array<string>
+  TradeProfileUrl?: string
   JiaoziMarketOpen: boolean
   SpecialCurrencyMarketOpen: Dict<boolean>
   ItemSendList: Dict<Dict<ConfigItemList,string> , string>
@@ -81,6 +84,7 @@ export const Config: Schema<Config> = Schema.object({
   ErrorItemList: Schema.array(Schema.string()).default([]).description("屏蔽商品名称列表"),
   SteamOpen:Schema.boolean().default(false).description("是否开启steam服行情"),
   SteamTeamList: Schema.array(Schema.string()).default([]).description("steam服群组列表"),
+  TradeProfileUrl: Schema.string().default(DEFAULT_TRADE_PROFILE_URL).description("跑商配置页的 HTTPS 地址，默认用 Deck Builder。留空后，机器人只发文字指令。"),
   JiaoziMarketOpen: Schema.boolean().default(true).description("是否开启武林源、交子相关功能和指令"),
   SpecialCurrencyMarketOpen: Schema.dict(Schema.boolean()).default({ 交子: true }).description("特殊货币城市高级开关，键可填货币名、城市名或内部 key；任一项关闭时优先关闭"),
   ItemSendList: Schema.dict(Schema.dict(ConfigItemList.description("商品名称"), Schema.string()).description("群号"), Schema.string()).description("商品行情通告表"),
@@ -182,7 +186,7 @@ var JiaoziMarketOpen = true;
 
 var SpecialCurrencyMarketOpen: Dict<boolean> = {};
 
-const adminQQList = ["1443197830"];
+const adminQQList = [TRADE_OWNER_QQ];
 
 function isAdminSession(session) {
   return adminQQList.includes(session?.userId);
@@ -2142,7 +2146,13 @@ async function refreshSteamMarket(generation: number, checkpoint: () => void){
 }
 
 export function apply(ctx: Context, config: Config) {
-  // write your plugin here
+  registerPersonalTrade(ctx, {
+    prices: () => responseData,
+    output: message => marketOutput(message),
+    editorUrl: config.TradeProfileUrl,
+    steam: session => SteamTeamList.includes(session.channelId),
+    short: isShortTeamRestricted,
+  })
   const generation = ++marketGeneration;
   marketDisposed = false;
   refreshing = false;
@@ -3097,6 +3107,7 @@ export function apply(ctx: Context, config: Config) {
   })
   ctx.middleware(async (session, next) => {
     if (session.channelId == "957035373") {
+      if (isPersonalTradeMessage(session.stripped?.content ?? session.content)) return next()
       if (isAdminSession(session) || isAllowedSpecialCurrencyMessage(session.content) || session.content.includes("数据更新") || session.content.includes("有行情嗎") || session.content.includes("有行情吗") || session.content.includes("无往不利成就") || session.content.includes("詳細行情") || session.content.includes("当前行情") || session.content.includes("详细行情") || session.content.includes("無海行情") || session.content.includes("當前行情") || session.content.includes("无海行情") || session.content.includes("菜单") || session.content.includes("wiki") || session.content.includes("科伦巴商会") || session.content.includes("配队攻略") || session.content.includes("乘员图鉴") || session.content.includes("装备图鉴") || session.content.includes("武装图鉴") || session.content.includes("词条图鉴") || session.content.includes("伤害公式") || session.content.includes("客运路线") || session.content.includes("雷索周报") || session.content.includes("兑换码") || session.content.includes("表情包制作") || session.content.includes("制造数据") || session.content.includes("新手攻略")) {
         let i;
         i = i;

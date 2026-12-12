@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>列车长跑商档案 · 雷索纳斯</title>
+<style>
+*{box-sizing:border-box}
+:root{--green:#096759;--ink:#173139;--muted:#52676a;--line:#d8e1dd;--paper:#fff;--pale:#edf6f1}
+body{margin:0;background:#f3f4ef;color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+h1,h2,p,dl{margin:0}h1{font-size:clamp(25px,4vw,34px);letter-spacing:.04em}h2{font-size:19px}
+p,small,dt{color:var(--muted);font-size:14px}p{margin:6px 0 14px}strong{font-weight:650}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid #c3d1cc;background:white;border-radius:8px;padding:8px 10px;min-width:0}
+input,select,textarea{width:100%;font-size:16px}
+button,summary,select,input[type=checkbox]{cursor:pointer}
+button{color:var(--green);font-weight:600}button:hover{background:var(--pale)}
+.primary{color:white;background:var(--green);border-color:var(--green)}.primary:hover{background:#034d44}
+:focus-visible{outline:3px solid #dc9130;outline-offset:2px}
+input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--green)}
+label{display:grid;gap:5px;min-width:0}
+.check,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.check{padding:7px 0}.right{margin-left:auto}
+header{background:#153c3e;color:white;border-bottom:4px solid #e5ac55}
+.wrap{width:min(1040px,94%);margin:auto}
+header .wrap{padding:30px 0 23px}header p{color:#cfdfdb;margin:5px 0 0}
+.kicker{color:#f5ce8c;font-weight:600;letter-spacing:.12em;display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:7px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start;padding:20px 0 60px}
+section,details,aside,dialog{background:var(--paper);border-radius:14px;border:1px solid var(--line)}
+section,aside,dialog{padding:20px}
+details,section{margin-bottom:12px}
+summary{display:flex;align-items:center;gap:10px;list-style:none;padding:17px 20px;font-size:17px;font-weight:650}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'＋';margin-left:auto;color:var(--green)}
+details[open]>summary:after{content:'－'}
+summary span{color:var(--green);font:600 13px/1 monospace}
+details>div{padding:0 20px 20px}
+.grid,.roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#notice:not(:empty){background:var(--pale);padding:12px;border-radius:8px;margin-top:14px;white-space:pre-line}
+.master,.item,.role{border-top:1px solid var(--line);padding:12px 0}
+.master .row:first-child{justify-content:space-between}.master input[type=number]{width:106px}
+.roles{gap:0 20px}.role{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.role select{width:87px}.item{display:grid;grid-template-columns:minmax(0,1fr) 90px 80px 100px;align-items:center;gap:8px}
+.item label{font-size:13px;gap:2px}.item select,.item input{padding:7px 5px}
+.item .use{font-size:13px;display:block;padding:4px;margin-top:4px}
+aside{position:sticky;top:20px}dl{margin:8px 0 18px}dl>div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px dashed var(--line);padding:9px 0}dd{margin:0;font-weight:600}
+#generate{width:100%;padding:12px 6px}aside p{margin:12px 0 0}
+dialog{color:var(--ink);width:min(94%,520px)}dialog::backdrop{background:#102c35a8}
+textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monospace}
+[hidden]{display:none!important}
+@media(max-width:800px){
+  main{display:block;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+  aside{position:fixed;inset:auto 0 0;display:flex;align-items:center;gap:12px;border-radius:0;padding:12px 4% calc(12px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #1731390a}
+  aside h2,aside p,dl>div:nth-child(n+3){display:none}
+  dl{margin:0;flex:1}dl>div{padding:0;border:none}#generate{width:49%}
+  header .wrap{padding:20px 0 16px}section,summary{padding:15px}details>div{padding:0 15px 14px}
+}
+@media(max-width:540px){
+  .roles{grid-template-columns:1fr}.role{padding:7px 0}
+  .item{grid-template-columns:1.1fr 1fr 1fr}.item>div{grid-column:1/-1}
+  .item .use{display:inline-block;margin:0 0 0 6px}
+  .grid{gap:10px}summary{font-size:16px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="kicker">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <rect x="5" y="2" width="16" height="18" rx="4"/><path d="M6 6h14M6 13h14M13 6v7M9 20l-4 4M17 20l4 4M8 23h10M9 16.5h.5M16 16.5h.5"/>
+    </svg> 雷索纳斯 · 官服双城
+  </div>
+  <h1>列车长跑商档案</h1>
+  <p>先填货仓和大多数城市的声望。哪座城等级不同，再单独改。填好后回到给你开通权限的 QQ 群使用，只有跑商管理员能私聊导入。</p>
+</div></header>
+<main class="wrap">
+<div>
+  <section>
+    <div class="row"><h2>载入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
+    <p>第一次填可以跳过。想改旧档案，发「跑商导出」，按提示操作，再把机器人的回复粘贴到这里。发到群里的档案码，群友也能读。</p>
+    <p>用 MaaResonance 的话，也可以选 config/accounts 下的账号 JSON。文件只在本机读取，档案码里没有游戏 UID。关掉网页后，这里不会保留你的设置。</p>
+    <div class="row">
+      <input type="file" accept=".json,application/json" id="file" hidden>
+      <button type="button" id="choose">读取 Maa 账号 JSON</button>
+      <button type="button" id="paste">粘贴档案码</button>
+    </div>
+    <noscript>这个表单需要 JavaScript。请在浏览器里启用 JavaScript 后重新打开。</noscript>
+    <div id="notice" role="status"></div>
+  </section>
+  <form id="profile" novalidate autocomplete="off">
+    <details open><summary><span>01</span>基础设置</summary><div>
+      <div class="grid">
+        <label>可用仓容<input type="number" id="maxLot" min="1" max="9999" inputmode="numeric" required></label>
+        <label>往返用书上限<input type="number" id="maxRestock" min="0" max="10" inputmode="numeric" required></label>
+        <label>默认声望等级<input type="number" id="defaultPrestige" min="1" max="20" inputmode="numeric" required></label>
+        <label>全局加购 (%)<input type="number" id="globalBonus" min="0" max="60" inputmode="numeric" required></label>
+      </div>
+      <p>声望填 1～20 级。用书上限是去程和回程的总数，不用书就填 0。</p>
+      <p>全局加购只填所有交易站都有的加成（0～60%）。声望、乘员和单品投资会另算，别重复加。</p>
+      <label class="check"><input id="redTea" type="checkbox">启用「红茶战争」活动</label>
+    </div></details>
+    <details><summary><span>02</span>城市声望与可去站点</summary><div>
+      <p>声望留空就用默认等级，附属站跟主城走。还没开放或不想去的站点，取消勾选就行。</p>
+      <button type="button" id="uniform">所有城市改用默认声望</button>
+      <div id="cities"></div>
+    </div></details>
+    <details><summary><span>03</span>乘员共振</summary><div>
+      <label class="check"><input type="checkbox" id="maxRoles">未单独设置的乘员按满共振算</label>
+      <p>不勾选时默认 0 级。已有的乘员选实际共振等级，没抽到的选 0 级。</p>
+      <div class="row">
+        <input type="search" id="search" placeholder="搜索乘员" aria-label="搜索乘员">
+        <label class="check"><input type="checkbox" id="editedOnly">只看填过的乘员</label>
+        <button type="button" id="clearRoles" class="right">清空单独填写的共振</button>
+      </div>
+      <div id="roles" class="roles"></div>
+      <p id="noRoles" hidden>没找到乘员，试试换个关键词或取消筛选。</p>
+    </div></details>
+    <details><summary><span>04</span>商品解锁、投资与实测货量</summary><div>
+      <label class="check"><input type="checkbox" id="allUnlocked">默认所有商品都已解锁</label>
+      <p>不勾选就沿用机器人的公共解锁设置。单独填过的商品以你填的为准。同一种货在不同站要分开填。</p>
+      <p>投资填 0～20 级，目前按每级多买 5% 估算。</p>
+      <p>还没买货、没用书时，一批能买多少，实测量就填多少。填了就用这个数，不再叠加加购。拿不准就留空，让机器人估算。</p>
+      <label>交易站<select id="station"></select></label>
+      <div id="items"></div>
+    </div></details>
+    <details><summary><span>05</span>议价设置</summary><div class="grid">
+      <label>砍价幅度 (%)<input type="number" id="bargainPercent" min="0" max="100" inputmode="numeric" required></label>
+      <label>砍价疲劳<input type="number" id="bargainFatigue" min="0" max="100" inputmode="numeric" required></label>
+      <label>抬价幅度 (%)<input type="number" id="raisePercent" min="0" max="100" inputmode="numeric" required></label>
+      <label>抬价疲劳<input type="number" id="raiseFatigue" min="0" max="100" inputmode="numeric" required></label>
+    </div></details>
+  </form>
+</div>
+<aside>
+  <h2>当前档案</h2>
+  <dl>
+    <div><dt>可去站点</dt><dd id="countCities"></dd></div>
+    <div><dt>往返用书上限</dt><dd id="books"></dd></div>
+    <div><dt>单独设置声望</dt><dd id="countPrestige"></dd></div>
+    <div><dt>单独设置共振</dt><dd id="countRoles"></dd></div>
+    <div><dt>已填商品</dt><dd id="countItems"></dd></div>
+  </dl>
+  <button type="submit" form="profile" id="generate" class="primary">生成 QQ 导入指令</button>
+  <p>发到群里的档案码会公开你的跑商设置。想只改几项，也可以在群里发「跑商帮助」，直接用指令改。</p>
+</aside>
+</main>
+<dialog id="codeDialog" aria-labelledby="codeTitle">
+  <h2 id="codeTitle"></h2>
+  <p id="hint"></p>
+  <textarea rows="5" id="code" maxlength="8300" aria-label="跑商档案码" autofocus spellcheck="false"></textarea>
+  <p role="status" id="status"></p>
+  <div class="row">
+    <button type="button" id="close">关闭</button>
+    <button type="button" class="right primary" id="act"></button>
+  </div>
+</dialog>
+<script>(()=>{var f=["修格里城","铁盟哨站","七号自由港","澄明数据中心","阿妮塔战备工厂","阿妮塔能源研究所","荒原站","曼德矿场","淘金乐园","阿妮塔发射中心","海角城","云岫桥基地","汇流塔","远星大桥","栖羽站","岚心城","塔图站","黑月游乐城","贡露城","维蒂林场"],C=["修格里城","七号自由港","澄明数据中心","曼德矿场","阿妮塔发射中心","海角城","铁山城","贡露城","岚心城","塔图站","雪金城"],L=["朱利安","狮鬃","魇","塞西尔","雷火","黛丝莉","艾略特","静流","多萝西","多萝西·瑰晨","卡莲","星花","瑞秋","菲妮娅","瓦伦汀","阿知波","闻笙","山岚","叶珏","隼","奈弥","伊尔","甘雅","妮蔻拉","卡洛琳","夏尔","海因里希","苔妮","安菲娅","静流·逐夏","雅莱","伊索斯","帕拉笛","佩罗塔","金子小姐","无名","罗洁尔·定格","乌刹娜","罗洁尔","莱卡吉亚","涟","马吉拉·星仪","真咲","克洛伊","伊卡菈","伊利亚德","斯洛卡伊","海伦娜","切茜娅","朵拉弥丝","时萝","嘉尔","陈书闲","沃斯托克","拉妲","夏娜","露比","迪妮莎","美琪","蓝鹊儿","婕丝&西蒙","伊洛娜·暮光","爱弥儿","菲妮娅·烁梦","朱月","爱丽丝","波克士"],O={修格里城:["发动机","弹丸加速装置","家电","汽配零件","红茶","高档餐具","沃德烤鸡","罐头","沃德山泉","纯棉布料"],铁盟哨站:["弹丸加速装置","靛红五月军用食品","精钢","防弹背心","炮弹","塑胶炸药","子弹","汽油"],七号自由港:["啤酒","坚果","海盐","斑节虾","航天纪念品","电子配件","桦石发财树","石墨烯","人工晶花","纯棉T恤"],澄明数据中心:["荧光棒","录像带","录音带","游戏卡带","游戏机","扬声器","火车玩具","银矿石","花呢上衣"],阿妮塔战备工厂:["火澄石","阿妮塔202军用无人机","负片炮弹","碳纤维","抗污染防护服","形态共振瞄准器","高导磁硅钢片","黄铜线圈","钛合金"],阿妮塔能源研究所:["阿妮塔小型桦树发电机","石墨烯电池","阿妮塔101民用无人机","家用太阳能电池组","锂电池","充电电池","无纺布"],荒原站:["琥珀","孔雀石","绿松石","铅矿石","石墨","土豆","棉花"],曼德矿场:["铁轨用特种钢材","砂石","黄铜","建材","铁矿石","石材","曼德工具箱","钢筋混凝土轨枕","图形加速卡","钛矿石"],淘金乐园:["铁矿石","沙金","玛瑙","石英砂","漆黑矿渣","青金石","牛仔裤"],阿妮塔发射中心:["火箭拼装玩具","蜂窝防热烧蚀材料","液氧甲烷燃料","航天半导体","无刷电机","太阳电池阵","镍基高温合金","高导热陶瓷"],海角城:["珍珠","大龙虾","海角辣椒","鱿鱼","带鱼","行李箱包","单晶硅","学会书籍","户外用品","蕾丝连衣裙"],云岫桥基地:["法兰绒","亚麻","缝纫工具包","尼龙","绣线","牛仔布","绵羊","涤纶","鸭","肥皂"],汇流塔:["芳纶纤维","山羊","帝王蟹","鱼肝油","学会纪念品","香薰蜡烛","水银","马鲛鱼","贻贝"],远星大桥:["竹荚鱼","扇贝","碳纤维索","复合钢索","玄武岩纤维","象拔蚌","索具","陨铁矿","玄武岩","水泥"],栖羽站:["鸭","羽绒","碳钢匕首","鹅绒被","鹅绒","羽绒睡袋","牛","鹅","树脂"],岚心城:["金箔酒","刀具","折扇","画材","纳豆","杯面","随身听","岚心锦服","黑毛牛排"],塔图站:["石蜡","石油","全合成基础油","硅矿石","黄铁矿","石灰岩"],黑月游乐城:["毛绒玩具","游乐城主题配饰","纪念卫衣","限定公仔","限定典藏游戏卡带","游乐城纪念唱片","城堡摆件","游乐城纪念徽章","游乐城纪念文具"],贡露城:["水晶工艺品","化妆品","轻奢女装","日化用品","火腿","香水","鱼子酱","高端护肤品","橄榄油","白兰地"],维蒂林场:["树脂","黑胡桃木座钟","优质松木","白蜡木","胡桃木","精密木构件","树脂复合木板","精钢伐木斧","高山云杉","烟熏橡木","松香"]},j={修格里城:"修格里城",铁盟哨站:"修格里城",七号自由港:"七号自由港",澄明数据中心:"澄明数据中心",阿妮塔战备工厂:"澄明数据中心",阿妮塔能源研究所:"七号自由港",荒原站:"修格里城",曼德矿场:"曼德矿场",淘金乐园:"曼德矿场",阿妮塔发射中心:"阿妮塔发射中心",海角城:"海角城",云岫桥基地:"铁山城",汇流塔:"海角城",远星大桥:"贡露城",栖羽站:"岚心城",岚心城:"岚心城",塔图站:"塔图站",黑月游乐城:"雪金城",贡露城:"贡露城",维蒂林场:"贡露城"},x=()=>({maxLot:600,maxRestock:3,defaultPrestige:10,prestige:{},maxRoles:!1,roles:{},allUnlocked:!1,unlocked:{},buyLots:{},investments:{},excluded:[],globalBonus:0,bargainPercent:20,raisePercent:20,bargainFatigue:20,raiseFatigue:20,redTea:!1});var H={maxLot:[1,9999],maxRestock:[0,10],defaultPrestige:[1,20],globalBonus:[0,60],bargainPercent:[0,100],raisePercent:[0,100],bargainFatigue:[0,100],raiseFatigue:[0,100]},I=["maxRoles","allUnlocked","redTea"],z=f.flatMap(e=>O[e].map(t=>e+"/"+t)),F=[["prestige",C,1,20],["roles",L,0,5],["unlocked",z,0,1],["buyLots",z,1,9999],["investments",z,0,20],["excluded",f,1,1]],u=()=>new Error("档案码可能没复制全，或版本不兼容。试试重新复制整条指令，还是不行就重新导出。"),ke={maxLot:"货仓容量",maxRestock:"往返用书上限",defaultPrestige:"默认声望",globalBonus:"全局加购",bargainPercent:"砍价幅度",raisePercent:"抬价幅度",bargainFatigue:"砍价疲劳",raiseFatigue:"抬价疲劳"};function ee(e){if(e===null||typeof e!="object")return!1;let t=Object.getPrototypeOf(e);return t===null||t===Object.prototype}function te(e,t,o,n){if(typeof e!="number"||!Number.isInteger(e)||e<t||e>o)throw new Error(n+"只能填 "+t+" 到 "+o+" 之间的整数。")}function oe(e){let t=x();if(!ee(e)||Object.keys(e).some(o=>!Object.hasOwn(t,o)))throw u();for(let o of Object.keys(H)){let[n,a]=H[o];te(e[o],n,a,ke[o])}for(let o of I)if(typeof e[o]!="boolean")throw u();for(let[o,n,a,s]of F){let r=e[o];if(o==="excluded"){if(!Array.isArray(r)||r.some(i=>!n.includes(i))||new Set(r).size!==r.length)throw u();continue}if(!ee(r))throw u();for(let[i,d]of Object.entries(r)){if(!n.includes(i))throw new Error("档案里有当前版本认不出的城市、商品或乘员。检查一下配置页和机器人的版本。");if(o==="unlocked"){if(typeof d!="boolean")throw u()}else te(d,a,s,i)}}return e}function G(e){let t=2166136261;for(let o of e)t=Math.imul(t^o,16777619);return t>>>0}function re(e){return G(Array.from(e,t=>t.codePointAt(0)))}var ne=F.map(([,e])=>{let t=new Map;for(let o of e){let n=re(o);if(t.has(n)&&t.get(n)!==o)throw new Error("跑商档案字典标识冲突");t.set(n,o)}return t});function se(e){return btoa(String.fromCharCode(...e)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}function ae(e){oe(e);let t=[];function o(n,a){for(let s=0;s<a;s++)t.push(n&255),n>>>=8}for(let n of Object.keys(H))o(e[n],n==="maxLot"?2:1);o(I.reduce((n,a,s)=>n|Number(e[a])<<s,0),1);for(let[n]of F){let a=n==="excluded"?Object.fromEntries(e.excluded.map(r=>[r,1])):e[n],s=Object.entries(a);o(s.length,2);for(let[r,i]of s)o(re(r),4),o(Number(i),n==="buyLots"?2:1)}return o(G(t),4),"R1."+se(t)}function ce(e){if(e.length>8192||!/^R1\.[\w-]+$/.test(e))throw u();let t;try{t=Array.from(atob(e.slice(3).replace(/-/g,"+").replace(/_/g,"/")),r=>r.charCodeAt(0))}catch{throw u()}if(se(t)!==e.slice(3))throw u();let o=0;function n(r){if(o+r>t.length)throw u();let i=0;for(let d=0;d<r;d++)i|=t[o++]<<d*8;return i>>>0}let a=x();for(let r of Object.keys(H))a[r]=n(r==="maxLot"?2:1);let s=n(1);if(s>=1<<I.length||(I.forEach((r,i)=>{a[r]=!!(s&1<<i)}),F.forEach(([r],i)=>{let d=n(2);if(d>ne[i].size)throw u();for(let M=0;M<d;M++){let b=ne[i].get(n(4)),y=n(r==="buyLots"?2:1);if(!b)throw u();if(r==="excluded"){if(y!==1)throw u();a.excluded.push(b)}else{if(Object.hasOwn(a[r],b))throw u();if(r==="unlocked"){if(y>1)throw u();a[r][b]=!!y}else a[r][b]=y}}}),o+4!==t.length||G(t.slice(0,o))!==n(4)))throw u();return oe(a)}var w=e=>e&&typeof e=="object"&&!Array.isArray(e)?e:{},_=(e,t,o)=>typeof e=="number"&&Number.isInteger(e)&&e>=t&&e<=o,ie=e=>e==="7号自由港"?"七号自由港":e,R=e=>Object.fromEntries(Object.entries(w(e)).map(([t,o])=>[ie(t),o]));function le(e){let t;try{t=w(JSON.parse(e.replace(/^\uFEFF/,"")))}catch{throw new Error("这个文件读不出来。检查一下选的是不是 MaaResonance 的账号 JSON。")}if(t.version!==1||!t.trade||t.source==="manual_trade_default_fallback")throw new Error("请从 MaaResonance 的 config/accounts 里选账号 JSON，目前只支持版本 1。");let o=w(t.trade),n=x();n.maxRoles=!1,n.allUnlocked=!1,n.defaultPrestige=1;let a={},s=_(o.cargo_capacity,1,9999);s&&(n.maxLot=o.cargo_capacity);let r=R(o.prestige_by_city);for(let l of[...C,...f]){let m=j[l]??l,S=r[l];C.includes(m)&&n.prestige[m]==null&&_(S,1,20)&&(n.prestige[m]=S)}let i=w(o.role_resonance);for(let l of L){let m=i[l];_(m,0,5)&&(n.roles[l]=m)}let d=o.unavailable_cities;if(Array.isArray(d)){let l=new Set(d.filter(m=>typeof m=="string").map(ie));n.excluded=f.filter(m=>l.has(m))}let M=R(o.product_status_by_city),b=R(o.product_unlock_status_by_city),y=R(o.city_tax_rate_by_city),T=R(o.product_buy_lot_by_city),he=R(o.city_trade_read),K=0;for(let l of f){let m=w(M[l]),S=w(b[l]),W=w(T[l]),A=[];for(let k of O[l]??[]){let Z=l+"/"+k,v=m[k]??S[k];v==="normal"||v===!0?(n.unlocked[Z]=!0,A.push(k)):(v==="locked"||v==="missing"||v===!1)&&(n.unlocked[Z]=!1,v==="missing"&&K++)}let Q=y[l],X=w(he[l]),Y=X.product_buy_lot_count;if(!(typeof Q!="number"||!(Q>=0&&Q<=100)||X.tax_rate_read===!1||Y!=null&&!_(Y,A.length,9999)||!A.every(k=>_(W[k],1,9999))))for(let k of A)a[l+"/"+k]=W[k]}if(!s&&!n.excluded.length&&![n.prestige,n.roles,n.unlocked].some(l=>Object.keys(l).length))throw new Error("文件里没找到跑商数据。先用 MaaResonance 读取账号，再选一次文件。");return{profile:n,suggestions:a,missing:K,hasCapacity:s}}var c=e=>document.getElementById(e),g=e=>c(e),h=c("profile"),P=c("station"),N=c("codeDialog"),E=c("code"),ue=["maxLot","maxRestock","defaultPrestige","globalBonus","bargainPercent","raisePercent","bargainFatigue","raiseFatigue"],de=["maxRoles","allUnlocked","redTea"];var B=!1;function fe(e,t,o){return o.dataset.field=e,o.dataset.name=t,o}function J(e,t,o){let n=fe(e,t,document.createElement("input"));return n.type="number",n.inputMode="numeric",n.min=e==="investments"?"0":"1",n.max=e==="buyLots"?"9999":"20",n.placeholder=e==="buyLots"?"估算":"默认",n.setAttribute("aria-label",o),n}function me(e,t){let o=fe(e,t,document.createElement("select"));if(o.setAttribute("aria-label",t+(e==="roles"?"共振":"解锁状态")),o.add(new Option("默认","")),e==="roles")for(let n=0;n<=5;n++)o.add(new Option(n+" 级",String(n)));else o.add(new Option("已解锁","1")),o.add(new Option("未解锁","0"));return o}function p(e,t="",o=""){let n=document.createElement(e);return n.className=t,n.textContent=o,n}function xe(){for(let e of C){let t=p("div","master"),o=p("label","row",e+"声望");o.append(J("prestige",e,e+"声望"));let n=p("div","row");for(let a of f.filter(s=>j[s]===e)){let s=p("label","check"),r=document.createElement("input");r.type="checkbox",r.dataset.city=a,s.append(r,a),n.append(s)}t.append(o,n),c("cities").append(t)}for(let e of L){let t=p("label","role",e);t.append(me("roles",e)),c("roles").append(t)}}function we(e){c("items").replaceChildren(),P.replaceChildren();for(let t of f){let o=p("div");o.dataset.station=t,o.hidden=!0;let n=!1;for(let a of O[t]){let s=t+"/"+a,r=p("div","item"),i=p("div");i.append(p("strong","",a));let d=p("label","","解锁"),M=p("label","","投资等级"),b=p("label","","实测量"),y=J("buyLots",s,s+"实测量");if(d.append(me("unlocked",s)),M.append(J("investments",s,s+"投资等级")),b.append(y),e[s]!=null){n=!0;let T=document.createElement("button");T.type="button",T.className="use",T.textContent="Maa 参考 "+e[s],T.onclick=()=>{confirm(s+" 这批货还没买、也没用书时，能买 "+e[s]+" 件吗？如果是买过后剩下的数量，点取消。")&&(y.value=String(e[s]),y.dispatchEvent(new Event("input",{bubbles:!0})))},i.append(T)}r.append(i,d,M,b),o.append(r)}P.add(new Option(t+(n?" · 有参考量":""),t)),c("items").append(o)}U()}function U(){for(let e of h.querySelectorAll("[data-station]"))e.hidden=e.dataset.station!==P.value}function D(){let e=g("search").value.trim().replace(/·/g,""),t=0;for(let o of h.querySelectorAll('[data-field="roles"]')){let n=o.dataset.name.replace(/·/g,"").includes(e)&&(!g("editedOnly").checked||!!o.value);o.parentElement.hidden=!n,n&&t++}c("noRoles").hidden=!!t}function pe(){let e=x();for(let t of ue)e[t]=g(t).valueAsNumber;for(let t of de)e[t]=g(t).checked;for(let t of h.querySelectorAll("[data-city]"))t.checked||e.excluded.push(t.dataset.city);for(let t of h.querySelectorAll("[data-field]")){if(t.value==="")continue;let o=t.dataset.field,n=t.dataset.name;o==="unlocked"?e.unlocked[n]=t.value==="1":e[o][n]=Number(t.value)}return e}function $(){let e=pe(),t=new Set([e.unlocked,e.investments,e.buyLots].flatMap(o=>Object.keys(o)));c("countCities").textContent=f.length-e.excluded.length+" / "+f.length,c("books").textContent=Number.isInteger(e.maxRestock)?e.maxRestock+" 本":"待填写",c("countPrestige").textContent=Object.keys(e.prestige).length+" 城",c("countRoles").textContent=Object.keys(e.roles).length+" 人",c("countItems").textContent=t.size+" 项"}function q(e,t="",o={}){we(o);for(let n of ue)g(n).value=String(e[n]);for(let n of de)g(n).checked=e[n];for(let n of h.querySelectorAll("[data-city]"))n.checked=!e.excluded.includes(n.dataset.city);for(let n of h.querySelectorAll("[data-field]")){let a=e[n.dataset.field][n.dataset.name];n.value=a==null?"":String(Number(a))}g("search").value="",g("editedOnly").checked=!1,B=!1,c("notice").textContent=t,D(),$()}function ge(e){let t=Array.from(h.querySelectorAll('[data-field="'+e+'"]')),o=e==="roles"?"清空所有单独填过的共振等级？筛选后看不到的乘员也会一起清空。":"清空各城单独填过的等级，全部改用默认声望？";if(!(!t.some(n=>n.value)||!confirm(o))){for(let n of t)n.value="";B=!0,D(),$()}}var be=()=>!B||confirm("载入档案会覆盖你刚才在这页填的内容，继续吗？"),V=e=>e instanceof Error?e.message:"没能读出档案，检查一下文件或档案码。";g("file").onchange=async()=>{let e=g("file"),t=e.files?.[0];if(e.value="",!!t)try{if(t.size>2*1024*1024)throw new Error("文件超过了 2 MB，检查一下选的是不是 MaaResonance 的账号 JSON。");let{profile:o,suggestions:n,hasCapacity:a,missing:s}=le(await t.text());if(!be())return;let r=["读到了 "+Object.keys(o.prestige).length+" 座主城的声望和 "+Object.keys(o.roles).length+" 名乘员的共振。","没读到的声望按 1 级算，共振按 0 级算。没扫过的商品沿用公共设置。记得再看一眼可去站点和议价设置。",!a&&"没读到仓容，记得在「基础设置」里填上。",s>0&&"Maa 把 "+s+" 项商品标成了缺失，先按未解锁算。看看有没有已经能买的。",Object.keys(n).length&&"只有税率和可购数量都读全的交易站才会显示 Maa 参考量。确认是整批数量后，点对应的参考量填入。"];q(o,r.filter(Boolean).join(`
+`),n)}catch(o){c("notice").textContent=V(o)}};function ye(e=""){E.readOnly=!!e,E.value=e,c("codeTitle").textContent=e?"QQ 跑商导入指令":"载入已有档案",c("hint").textContent=e?"整条指令发到授权群后，群友能看到你的跑商设置。只有跑商管理员能私聊导入。预览没问题，5 分钟内在原聊天里回「跑商导入 确认」。确认后会覆盖旧档案，再发「我的行情」查路线。":"粘贴整条「跑商导入」指令，或只粘贴 R1. 开头的档案码。这里只会替换本页的设置。",c("status").textContent=e?"共 "+e.length+" 个字符。"+(e.length>1e3?"如果 QQ 发不出去，试试少填几项，导入后再用指令补上。":""):"",c("act").textContent=e?"复制指令":"载入本页",N.showModal()}c("act").onclick=async()=>{if(E.readOnly){E.focus(),E.select();try{await navigator.clipboard.writeText(E.value),c("status").textContent="已复制。回到 QQ，在有权限的聊天里发送。"}catch{c("status").textContent="指令已选中。长按复制，或在电脑上按 Ctrl+C。"}return}try{let e=ce(E.value.trim().replace(/^跑商导入\s*/,""));if(!be())return;q(e,"档案已填进表单。改好后重新生成指令，发给机器人确认保存。"),N.close()}catch(e){c("status").textContent=V(e)}};h.oninput=e=>{let t=e.target;if(t.id==="search"||t.id==="editedOnly")return D();t.id!=="station"&&(B=!0,$())};h.onsubmit=e=>{e.preventDefault();let t=h.querySelector(":invalid");if(t){t.closest("details").open=!0;let n=t.closest("[data-station]")?.dataset.station;n&&(P.value=n,U()),t.reportValidity();return}let o=pe();if(f.length-o.excluded.length<2)return alert("双城跑商至少要选两个站点。到「城市声望与可去站点」里勾选一下。");try{ye("跑商导入 "+ae(o))}catch(n){alert(V(n))}};c("choose").onclick=()=>g("file").click();c("reset").onclick=()=>{confirm("把这页恢复成初始设置？机器人里保存的档案不会变。")&&q(x())};c("uniform").onclick=()=>ge("prestige");c("clearRoles").onclick=()=>ge("roles");c("paste").onclick=()=>ye();c("close").onclick=()=>N.close();N.onclose=()=>{E.value=""};P.onchange=U;xe();q(x());})();
+</script>
+</body>
+</html>

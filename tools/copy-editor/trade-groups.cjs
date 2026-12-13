@@ -10,7 +10,11 @@ const personal = ['我的行情', '我的详细行情']
 const mixedCurrent = ['我的交子', '我的修武']
 const mixedDetailed = ['我的详细交子', '我的详细修武']
 const mixed = [...mixedCurrent, ...mixedDetailed]
-const queries = [...personal, ...mixed]
+const mixedCargo = ['我的交子明细', '我的修武明细']
+const cargo = ['我的行情明细', ...mixedCargo]
+const singleQueries = [...personal, '我的行情明细']
+const mixedQueries = [...mixed, ...mixedCargo]
+const queries = [...singleQueries, ...mixedQueries]
 const current = ['当前行情', '我的行情']
 const detailed = ['详细行情', '我的详细行情', '无海行情']
 const lists = ['跑商商品', '跑商乘员']
@@ -94,8 +98,8 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
     case 'formatEstimate':
     case 'routeLine': return group(saved, '保存后试算', fn === 'formatEstimate' && !binding ? 35 : 36)
     case 'query': {
-      const names = starts("q.mixed?.name==='修武'") ? ['我的修武', '我的详细修武']
-        : starts('q.from===wulinyuan') ? queries : [...saved, ...personal]
+      const names = starts("q.mixed?.name==='修武'") ? mixedQueries.filter(name => name.includes('修武'))
+        : starts('q.from===wulinyuan') ? queries : [...saved, ...singleQueries]
       return group(names, '没有可用路线', 70)
     }
     case 'registerPersonalTrade':
@@ -107,7 +111,7 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
     case 'formatMixedLine':
       return [...group(['交子', '修武', ...mixed], '路线明细', 20), ...group(['当前行情', '详细行情'], '跨币行情', 40)]
     case 'formatMixedPlan':
-      if (has('!best')) return group(mixed, '没有可用路线', 70)
+      if (has('!best')) return group(mixedQueries, '没有可用路线', 70)
       if (binding === 'priority') return group(mixed, '排序方式', 30)
       if (binding === 'mixedTitle') return group(mixedDetailed, '详细行情正文', 11)
       return group(mixedCurrent, '首选路线', has("mode==='short'") ? 11 : 10)
@@ -118,8 +122,15 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
       const shared = has('prestige.has(20)') || has('levels.every(r=>r.full)') || has('!(!p.bargainPercent&&!p.raisePercent)')
       return group([...(shared ? detailed : ['我的详细行情']), ...mixedDetailed], '详细行情正文', 40)
     }
-    case 'marketHaggle': return group([...current, ...detailed, ...saved, '交子', '修武', ...mixed], '抬砍方式', 70)
-    case 'shortDetailDenial': return group(['详细行情', '我的详细行情', ...mixedDetailed], '极简群提示', 40)
+    case 'formatCargoPlan':
+      if (has('!route')) return group(cargo, '没有可用路线', 65)
+      return group(cargo, '装货明细', !binding ? 10 : binding === 'legText' ? 11 : 12)
+    case 'legHaggle':
+    case 'marketHaggle': {
+      const ranking = [...current, ...detailed, ...saved, '交子', '修武', ...mixed]
+      return group(fn === 'legHaggle' ? [...ranking, ...cargo] : ranking, '抬砍方式', 70)
+    }
+    case 'shortDetailDenial': return group(['详细行情', '我的详细行情', ...mixedDetailed, ...cargo], '极简群提示', 40)
     case 'formatPlan':
       if (binding === 'line') return group([...current, ...detailed], '跨币利润', 35)
       if (binding === 'prefix') {
@@ -150,9 +161,9 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
       return denied(admin)
 
     case 'tokens': return errors([...edits, ...queries, ...lists])
-    case 'station': return errors([...personal, ...lists, '跑商排除', '跑商设置'])
+    case 'station': return errors([...singleQueries, ...lists, '跑商排除', '跑商设置'])
     case 'numberIn': return errors([...queries, '跑商设置', '跑商共振'])
-    case 'parseTradeQuery': return errors(has('mixed') ? mixed : has('result.from') ? personal : queries)
+    case 'parseTradeQuery': return errors(has('mixed') ? mixedQueries : has('result.from') ? singleQueries : queries)
     case 'parseTradeEdit': return errors(edits)
     case 'roleName': return errors(['跑商设置', '跑商共振'])
     case 'editSetting': return errors(has('rolesOnly') ? '跑商共振' : '跑商设置')

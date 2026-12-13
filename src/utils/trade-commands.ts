@@ -3,10 +3,11 @@ import { haggleSkills } from '../data/trade-haggle-skills'
 import type { ResonanceSkill } from '../interfaces/role-skill'
 import {
   type TradeProfile, needsTradeUnlock, tradeCities, tradeCityMaster, tradeMasters, tradeRoles, tradeGoods,
-  isTradeUnlockEnabled, tradeGoodPrestige, tradeRoleTier, tradeRoleTiers, tradeStationPrestige, wulinyuan,
+  isTradeUnlockEnabled, tradeGoodPrestige, tradeRoleTier, tradeRoleTiers, wulinyuan,
 } from '../interfaces/trade-profile'
 import { toSimplified } from './chinese'
 import { personalMixedCommands, tradeHelpFor } from './trade-help'
+import { prepareTradeStations } from './trade-lot'
 
 const aliases: Record<string, string> = {
   修: '修格里城', 修城: '修格里城', 修格里: '修格里城', 铁盟: '铁盟哨站', 哨站: '铁盟哨站',
@@ -84,18 +85,24 @@ export function formatTradeList(p: TradeProfile, command: string, args: string):
     return city + '相关乘员 · 名字后面是已生效的跑商档位\n' + roleList +
       '\n各档技能都列在这里。议价另查「跑商乘员 议价」。'
   }
-  const prestige = tradeStationPrestige(p, city)
+  const { prestige, lot } = prepareTradeStations(p)(city)
   const goodsList = tradeGoods[city].map((name, i) => {
     const key = city + '/' + name
     const required = tradeGoodPrestige[key]
     const manual = needsTradeUnlock(city, name)
     const missing = []
     if (!isTradeUnlockEnabled(p, key)) missing.push('未解锁')
-    if (required > prestige) missing.push('需声望' + required + '级')
+    if (required > prestige.level) missing.push('需声望' + required + '级')
     const state = missing.length ? missing.join('，') : manual || required ? '已解锁' : '常驻'
-    return `${i + 1}. ${name} · ${state} · 投资${p.investments[key] ?? '—'} · 实测${p.buyLots[key] ?? '—'}`
+    const investment = p.investments[key] ?? 0
+    const measured = p.buyLots[key]
+    const measuredLabel = measured == null ? '' : '（实测）'
+    const amount = missing.length
+      ? (measured == null ? '' : ` · 档案实测${measured}件`)
+      : ` · ${lot(name)}件${measuredLabel}`
+    return `${i + 1}. ${name} · ${state} · 投资${investment}${amount}`
   }).join('\n')
-  return city + '商品 · — 表示没填\n' + goodsList
+  return city + '商品 · 单批可购买量\n' + goodsList
 }
 
 function numberIn(value: string, min: number, max: number, label: string) {
@@ -106,7 +113,7 @@ function numberIn(value: string, min: number, max: number, label: string) {
 
 function books(token: string) {
   const match = /^(?:(\d+)书|(?:书|书数|进货书)(\d+))$/.exec(token)
-  if (match) return numberIn(match[1] ?? match[2], 0, 10, '进货书上限')
+  if (match) return numberIn(match[1] ?? match[2], 0, 10, '进货书数量')
 }
 
 export interface TradeQuery {
@@ -122,13 +129,13 @@ export function parseTradeQuery(args: string, command = '我的行情'): TradeQu
   for (const token of tokens(args)) {
     const count = books(token)
     if (count !== undefined) {
-      if (result.maxRestock !== undefined) throw new Error('用书上限写了两次，留一个就行。')
+      if (result.maxRestock !== undefined) throw new Error('用书数写了两次，留一个就行。')
       result.maxRestock = count
     } else if (mixed) {
-      if (mode || !/^[012]$/.test(token)) throw new Error('优先级只填一个数字，0 看综合收益，1 优先赚交子，2 优先赚铁盟币。用书上限另写，比如「我的交子2 3书」。')
+      if (mode || !/^[012]$/.test(token)) throw new Error('优先级只填一个数字，0 看综合收益，1 优先赚交子，2 优先赚铁盟币。用书数另写，比如 3书。')
       mode = token
     } else {
-      if (result.from) throw new Error('一次只能选一个起点，比如「我的行情 7港 3书」。')
+      if (result.from) throw new Error('一次只能选一个起点，比如「' + command + ' 7港 3书」。')
       result.from = station(token.replace(/^从|出发$/g, ''))
     }
   }

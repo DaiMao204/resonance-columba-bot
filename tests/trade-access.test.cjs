@@ -86,6 +86,7 @@ test('personal commands default to denied and only the OneBot administrator can 
   for (const command of [
     '跑商设置 仓700', '我的行情', '我的详细行情', '跑商档案', '跑商导出', '跑商重置 确认',
     '我的交子', '我的详细交子0', '我的修武1', '我的详细修武2 3书',
+    '我的行情明细 7港 0书', '我的交子明细2 3书', '我的修武明细',
     '跑商导入 R1.bad', '跑商导入 确认', '跑商配置帮助', '跑商配置帮助 6', '跑商帮助', '跑商档案帮助 4', '跑商help',
     '跑商配置', '跑商商品 7港', '跑商乘员 7港', '跑商共振', '跑商排除',
   ]) {
@@ -111,7 +112,8 @@ test('group permissions are isolated and never allow players into private chat',
   assert.match(await manage('跑商授权 ' + player), /已授权/)
   assert.match(await send('跑商设置 仓735'), /已保存/)
   const before = await rows()
-  for (const message of ['跑商档案', '跑商设置 仓800', '跑商导出', '跑商导出 确认', '我的行情', '我的交子2', '我的详细修武']) {
+  for (const message of ['跑商档案', '跑商设置 仓800', '跑商导出', '跑商导出 确认', '我的行情', '我的交子2', '我的详细修武',
+    '我的行情明细', '我的交子明细0', '我的修武明细2 3书']) {
     const result = await send(message, player, direct)
     assert.match(result, /私聊/)
     assert.doesNotMatch(result, /735仓|已保存|R1\./)

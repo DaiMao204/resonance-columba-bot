@@ -57,6 +57,15 @@ test('每处文案都有归属，同一指令内不重复，共用分支跨文�
     assert.ok(!page(name).some(r => r.title === '普通路线'))
     assert.equal(page(name).some(r => r.title === '修格里城已排除'), name.endsWith('修武'))
   }
+  for (const name of ['我的行情明细', '我的交子明细', '我的修武明细']) {
+    check(name, '装货明细', '抬砍方式', '没有可用路线', '极简群提示', '未建档', '参数有误', '权限与异常', '无数据与缓存')
+    const has = title => page(name).some(r => r.title === title)
+    assert.ok(has('指定用书数没有路线') && has('抬砍均满'))
+    assert.equal(has('修格里城已排除'), name === '我的修武明细')
+    assert.equal(has('跨币优先级有误'), name !== '我的行情明细')
+    assert.equal(has('重复起点'), name === '我的行情明细')
+    assert.ok(!has('往返相同') && !has('往返不同') && !has('普通路线') && !has('武林源路线明细'))
+  }
   for (const name of wulinyuanCommands) check(name, '开市状态', '权限与异常')
   for (const name of ['时价', '买价', '详价']) assert.ok(page(name).some(row => row.title === '武林源商品买价'))
   assert.ok(page('跑商导入').some(row => row.title === '武林源跨币试算'))
@@ -70,6 +79,38 @@ test('每处文案都有归属，同一指令内不重复，共用分支跨文�
   assert.ok(page('当前行情').includes(common))
   assert.ok(page('详细行情').includes(common))
   assert.ok(!page('跑商重置').includes(common))
+})
+
+test('装货明细三条指令共用模板，单批购买量只归跑商商品，保存再打开不影响变量和分组', async t => {
+  const { store, dir } = fixture(t)
+  const original = store.list()
+  const expected = {
+    往返装货正文:['{起点}','{终点}','{去程明细}','{回程明细}'],
+    单程装货格式:['{用书本数}','{议价方式}','{装货清单}','{装载量}','{仓容}'],
+    装货单品格式:['{商品}','{装货件数}'],
+    指定用书数没有路线:['{用书本数}'],
+    单件商品格式:['{编号}','{商品}','{解锁状态}','{投资等级}','{货量说明}'],
+    单批可购买量:['{单批可购买量}','{实测标记}'],
+    实测标记:[],
+    未解锁的实测记录:['{实测货量}'],
+  }
+  const changes = []
+  for (const [title, locks] of Object.entries(expected)) {
+    const rows = original.entries.filter(r => r.title === title)
+    assert.equal(rows.length, 1, title)
+    const [row] = rows
+    assert.deepEqual(row.locks, locks)
+    assert.deepEqual(row.groups.map(g => g.name), row.groups[0].scene === '商品列表'
+      ? ['跑商商品'] : ['我的行情明细','我的交子明细','我的修武明细'])
+    changes.push({ id:row.id, text:'新文案 ' + row.text })
+  }
+  const single = changes.find(row => row.text.includes('{装货件数}'))
+  await assert.rejects(store.write({ version:original.version, changes:[{ id:single.id, text:'{商品}' }] }), /变量/)
+  const saved = await store.write({ version:original.version, changes })
+  const reopened = createStore(dir)
+  assert.deepEqual(reopened.list().entries.map(r => r.groups), original.entries.map(r => r.groups))
+  for (const { id, text } of changes) assert.equal(saved.entries.find(r => r.id === id).text, text)
+  assert.equal((await reopened.write(saved, true)).version, original.version)
 })
 
 test('全群操作与单人授权分别编辑，改写后保留指令分组和查询入口', async t => {
@@ -457,6 +498,32 @@ test('浏览器的帮助页、档案摘要和详情各用一个编辑框，切�
     assert.match(await preview(), /^自身.*总和优先.*600货仓[\s\S]+往返 武林源/)
     if (name === '修武') assert.match(await preview(), /修格里城 往返 武林源/)
   }
+  await search('我的行情明细')
+  assert.equal(await content(),byTitle('往返装货正文').text)
+  assert.match(await preview(), /七号自由港 往返 修格里城.*去程 2书 满抬砍.*啤酒 ×168.*装载 294\/600.*回程 1书 砍1抬满.*红茶 ×60/s)
+  await choose('装货明细',byTitle('装货单品格式'))
+  await fill('#content','{商品} 买{装货件数}件')
+  for (const name of ['我的交子明细','我的修武明细']) {
+    for (const mode of ['0','1','2']) {
+      await search(name + mode)
+      assert.equal(await page.$eval('#title', n => n.textContent), name)
+      assert.equal(await page.$eval('#incoming', n => n.textContent), name + mode)
+      assert.match(await preview(), name.includes('修武') ? /修格里城 往返 武林源/ : /七号自由港 往返 武林源/)
+      assert.match(await preview(), /回程.*杭白菊 买80件/s)
+    }
+  }
+  await choose('装货明细',byTitle('装货单品格式'))
+  await page.click('.field.active .reset')
+  await search('跑商商品')
+  await choose('商品列表',byTitle('常驻商品'))
+  assert.match(await preview(), /七号自由港商品.*坚果 · 常驻 · 投资0 · 42件/s)
+  await choose('商品列表',byTitle('实测标记'))
+  assert.match(await preview(), /120件（实测）/)
+  await choose('商品列表',byTitle('未解锁的实测记录'))
+  assert.match(await preview(), /未解锁.*档案实测120件/)
+  await choose('商品列表',byTitle('声望不足'))
+  assert.match(await preview(), /武林源商品.*龙井茶 · 需声望7级/s)
+  assert.doesNotMatch(await preview(), /\d+件/)
   for (const command of ['跑商授权 全群', '跑商撤销 全群', '跑商权限 查询 全群']) {
     await search(command)
     assert.equal(await page.$eval('#title', n => n.textContent), command.split(' ')[0])

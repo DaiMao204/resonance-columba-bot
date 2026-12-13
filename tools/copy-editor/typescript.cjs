@@ -13,10 +13,10 @@ const paths = new Map([
 
 const scenarios = {
   setupMessage: '填写配置', missingProfileMessage: '未建档', summary: '档案摘要', profilePage: '查看档案与翻页',
-  routeLine: '往返议价方式', formatEstimate: '保存档案后试算', query: '个人行情 · 查询结果',
-  formatPlan: '公共与个人行情', marketDetails: '详细行情正文', marketHaggle: '抬砍方式',
+  routeLine: '往返议价方式', formatEstimate: '保存档案后试算', formatCargoPlan: '装货明细', query: '个人行情 · 查询结果',
+  formatPlan: '公共与个人行情', marketDetails: '详细行情正文', marketHaggle: '抬砍方式', legHaggle: '单程议价',
   formatRoundTripLine: '路线格式', formatMixedLine: '武林源路线明细', formatMixedPlan: '个人跨币行情',
-  shortDetailDenial: '极简群 · 详细行情和我的详细行情不可用',
+  shortDetailDenial: '极简群 · 详细行情和装货明细不可用',
   handle: '个人指令处理', registerPersonalTrade: '个人指令异常',
   savedEstimate: '保存后试算失败', tradeGuide: 'Steam 群操作说明',
   tradeDenial: '玩家没有使用权限', instructions: '管理员指令帮助', listGrants: '群授权名单与翻页',
@@ -74,13 +74,22 @@ const labels = {
   mode: '开市模式', 'formatTime(status.lastBuy)': '武林源买价时间', 'formatTime(status.refreshTime)': '国服行情时间',
   haggle: '议价设置', cityLabel: '声望设置', roleLabel: '共振设置',
   'command.length': '字符数', master: '主城', key: '交易站和商品', 'suggestions[key]': '参考量',
-  missing: '缺失项数', form: '表单说明', menu: '帮助目录', 'p.investments[key]??"—"': '投资等级',
-  'p.buyLots[key]??"—"': '实测货量',
+  missing: '缺失项数', form: '表单说明', menu: '帮助目录',
+  investment: '投资等级', measured: '实测货量', measuredLabel: '实测标记', 'lot(name)': '单批可购买量', amount: '货量说明',
   'p.excluded.join("、")||"无"': '排除站点', 'groupOnly?"在本群":""': '群内提示',
+}
+
+const cargoLabels = {
+  'route.from': '起点', 'route.to': '终点', go: '去程明细', back: '回程明细', 'profile.maxRestock': '用书本数',
+  'leg.restock': '用书本数', haggle: '议价方式', items: '装货清单', 'leg.usedLot': '装载量',
+  'item.name': '商品', 'item.buyLot': '装货件数',
 }
 
 function variable(expression, sf) {
   const key = expression.getText(sf).replace(/\s/g, '').replace(/'/g, '"').replace(/^\((.*)\)$/, '$1')
+  if (Object.hasOwn(cargoLabels, key) && ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'formatCargoPlan') {
+    return cargoLabels[key]
+  }
   if (key === 'state' && ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'wulinyuanStatus') return '跨币状态'
   if (ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'listGrants') {
     if (key === 'id') return '群号'
@@ -257,8 +266,8 @@ function template(node, sf, context) {
 }
 
 const replyFunctions = {
-  '行情回复': ['setupMessage', 'missingProfileMessage', 'summary', 'profilePage', 'routeLine', 'formatEstimate', 'formatPlan',
-    'formatRoundTripLine', 'formatMixedLine', 'formatMixedPlan', 'marketDetails', 'marketHaggle', 'shortDetailDenial', 'query', 'handle', 'registerPersonalTrade',
+  '行情回复': ['setupMessage', 'missingProfileMessage', 'summary', 'profilePage', 'routeLine', 'formatEstimate', 'formatCargoPlan', 'formatPlan',
+    'formatRoundTripLine', 'formatMixedLine', 'formatMixedPlan', 'marketDetails', 'marketHaggle', 'legHaggle', 'shortDetailDenial', 'query', 'handle', 'registerPersonalTrade',
     'savedEstimate', 'tradeGuide'],
   '跑商权限': ['tradeDenial', 'instructions', 'listGrants', 'setGroupAccess', 'registerTradeAccess'],
   '武林源管理': ['wulinyuanStatus', 'registerWulinyuanControl'],
@@ -297,16 +306,22 @@ function replyTitle({ fn, guards, caught, binding }, title) {
     if (binding === 'roleLabel') return has('levels.every(r=>r.full)') ? '全员满共振' : starts('levels.every(') ? '全员零共振' : '自定义共振'
     if (binding === 'haggle') return has('!p.bargainPercent&&!p.raisePercent') ? '不议价' : '已设置议价'
   }
-  if (fn === 'marketHaggle') {
+  if (fn === 'formatCargoPlan') {
+    if (has('!route')) return '指定用书数没有路线'
+    if (binding === 'items') return '装货单品格式'
+    if (binding === 'legText') return '单程装货格式'
+    return '往返装货正文'
+  }
+  if (fn === 'legHaggle') {
     if (has('!buyAttempts&&!sellAttempts')) return '不抬砍'
     if (has('buyFull&&sellFull')) return '抬砍均满'
     if (has('!sellAttempts')) return has('buyFull') ? '仅砍价 · 砍满' : '仅砍价'
     if (has('!buyAttempts')) return has('sellFull') ? '仅抬价 · 抬满' : '仅抬价'
     if (has('buyFull')) return '砍满，按次数抬价'
     if (has('sellFull')) return '按次数砍价，抬满'
-    if (binding === 'attempts') return '抬价和砍价'
-    return has('go===back') ? '往返相同' : '往返不同'
+    return '抬价和砍价'
   }
+  if (fn === 'marketHaggle') return has('go===back') ? '往返相同' : '往返不同'
   if (fn === 'formatMixedPlan') {
     if (has('!best')) return '个人跨币无可用路线'
     if (binding === 'priority') return has("digit==='0'") ? '总和优先' : has("digit==='2'") ? '铁盟币优先' : '交子优先'
@@ -329,12 +344,14 @@ function replyTitle({ fn, guards, caught, binding }, title) {
     return has('ids.length>pageSize') ? '名单 · 还有下一页' : '名单 · 最后一页'
   }
   if (fn === 'formatTradeList') {
+    if (binding === 'measuredLabel') return '实测标记'
+    if (binding === 'amount') return has('missing.length') ? '未解锁的实测记录' : '单批可购买量'
     if (starts('command!==')) return '无法识别查询'
     if (has('words.length!==1')) return '交易站数量有误'
     if (has('!words.length')) return '未指定交易站'
     if (starts("command==='跑商乘员'")) return guards.some(g => g.includes("words[0]==='议价'")) ? '议价乘员正文' : '乘员列表正文'
     if (binding === 'state') return has('manual||required') ? '商品已解锁' : '常驻商品'
-    if (has('required>prestige')) return '声望不足'
+    if (has('required>prestige.level')) return '声望不足'
     if (starts('!isTradeUnlockEnabled(')) return '商品未解锁'
     if (binding === 'goodsList') return '单件商品格式'
     return '商品列表正文'
@@ -492,7 +509,7 @@ function scanTs(file, source) {
       if (n.getText(sf).includes('encodeTradeCode(')) return
       const context = section === '配置网页' ? {} : replyContext(n, sf)
       // 已明确用途的模板允许改为英文、单字或只保留变量。条件不成立的空串仍由程序控制。
-      context.whole = !!topicPage || ['summary','profilePage','tradeHelp','marketDetails','marketHaggle','formatMixedLine','formatMixedPlan',
+      context.whole = !!topicPage || ['summary','profilePage','tradeHelp','marketDetails','marketHaggle','legHaggle','formatMixedLine','formatMixedPlan','formatCargoPlan',
         'listGrants','setGroupAccess','registerTradeAccess','wulinyuanStatus','formatTradeList'].includes(context.fn)
       if (context.whole && string(n) && !n.text) return
       const entry = template(n, sf, context)
@@ -559,6 +576,7 @@ function scanTs(file, source) {
       if (fn === 'formatPlan' && id === 'line' && ts.isArrowFunction(n.initializer)) collect(n.initializer.body, '武林源跨币利润')
       if (fn === 'formatEstimate' && id === 'money') collect(n.initializer, '武林源跨币试算')
       if (fn === 'formatTradeList' && id === 'state') collect(n.initializer, '商品解锁状态')
+      if (fn === 'formatTradeList' && ['measuredLabel','amount'].includes(id)) collect(n.initializer, title)
       if (section === '档案码' && id === 'invalid' && ts.isArrowFunction(n.initializer)) {
         const body = n.initializer.body
         if (ts.isNewExpression(body)) collect(body.arguments?.[0], '档案码无效')
@@ -575,6 +593,8 @@ function scanTs(file, source) {
     }
     if (ts.isCallExpression(n)) {
       const call = n.expression.getText(sf)
+      if (fn === 'formatCargoPlan' && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'map'
+          && replyContext(n, sf).binding === 'items') collect(n.arguments[0], title)
       if (fn === 'listGrants' && call === 'visible.map') collect(n.arguments[0], title)
       if (fn === 'query' && (call === 'market.output' || call === 'examples')) collect(n.arguments[0], title)
       if (fn === 'relatedRoles' && call === 'links.add') collect(n.arguments[0], title)

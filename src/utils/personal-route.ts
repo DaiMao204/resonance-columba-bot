@@ -1,22 +1,16 @@
-import { products_default, resonanceskills_default } from '../data/data'
 import { graduateProfile } from '../data/graduate-profile'
 import { findFatigue } from '../data/fatigue'
-import { PRESTIGES } from '../data/prestige'
 import type { GetPricesProducts } from '../interfaces/get-prices'
-import type { PlayerConfigRoles } from '../interfaces/player-config'
-import type { Product } from '../interfaces/product'
 import type { OnegraphBuyCombinationStats as Leg } from '../interfaces/route-page'
 import {
-  isTradeGoodUnlocked, tradeCargoTiers, tradeCities, tradeCityMaster, tradeGoods, tradeInvestment,
-  tradeRoleTier, tradeStationPrestige, wulinyuan, wulinyuanGoodsClass, type TradeProfile,
+  isTradeGoodUnlocked, tradeCities, tradeCityMaster, tradeGoods, tradeRoleTier, wulinyuan, type TradeProfile,
 } from '../interfaces/trade-profile'
 import { haggleBonuses } from '../data/trade-haggle-skills'
 import { hagglePlans, haggleRules, type HagglePlan } from './trade-haggle'
+import { prepareTradeStations } from './trade-lot'
 import { mixedPair, type MixedPair, type MixedRoute } from './mixed-route'
 import {
-  calculateGeneralProfitIndex, GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONSTANT, getGameEventBuyMorePercent, getGameEventTaxVariation,
-  getResonanceSkillBuyMoreFlatAmount, getResonanceSkillBuyMorePercent, getResonanceSkillTaxCutPercent,
-  loadOneGraphCargo, ordinaryUnitProfit,
+  calculateGeneralProfitIndex, GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONSTANT, loadOneGraphCargo, ordinaryUnitProfit,
 } from './route-page-utils'
 
 export interface PersonalLeg extends Leg {
@@ -57,8 +51,6 @@ interface PersonalPlan {
   bestByRestock: PersonalRoute[]
 }
 
-const products = new Map((products_default as Product[]).map(product => [product.name, product]))
-
 interface PricedCargo {
   name: string
   buyPrice: number
@@ -96,18 +88,6 @@ function correctLossTax(leg: Leg, cargo: PricedCargo[], buy: HagglePlan, sell: H
   leg.generalProfitIndex = calculateGeneralProfitIndex(leg.profit, leg.fatigue, leg.restock)
 }
 
-// 各档是已解锁效果的完整快照。以朱利安为例，共振 5 仍用 4 档，不能叠加 1 档。
-function effectiveRoles(profile: TradeProfile): PlayerConfigRoles {
-  const roles: PlayerConfigRoles = {}
-  for (const name of Object.keys(resonanceskills_default)) {
-    const level = profile.roles[name] ?? (profile.maxRoles ? 5 : 0)
-    // 议价有独立的技能档位，不能用它覆盖上一档货量或减税技能。
-    const resonance = tradeCargoTiers[name]?.filter(n => n <= level).at(-1)
-    if (resonance) roles[name] = { resonance }
-  }
-  return roles
-}
-
 function compare(a: PersonalRoute, b: PersonalRoute) {
   return b.efficiency - a.efficiency || (a.go.restock + a.back.restock) - (b.go.restock + b.back.restock)
     || a.fatigue - b.fatigue
@@ -122,11 +102,9 @@ function calculatePairs(
   options: PlanOptions & { mixedOnly?: boolean },
 ) {
   const limit = Math.min(10, Math.max(0, Math.floor(profile.maxRestock)))
-  const roles = effectiveRoles(profile)
-  const globalBonus = Math.min(profile.globalBonus, tradeInvestment.maxGlobalPercent)
+  const stationGoods = prepareTradeStations(profile)
   const driver = tradeRoleTier('波克士', profile.roles['波克士'] ?? (profile.maxRoles ? 5 : 0))
     ? { 波克士: { resonance: 1 } } : {}
-  const events = { 红茶战争: { activated: profile.redTea } }
   const bonuses = haggleBonuses(profile)
 
   // 每站只准备一次整批货量和税率。实测量已经包含所有加购，锁定商品始终排除。
@@ -135,39 +113,17 @@ function calculatePairs(
     const special = city === wulinyuan
     const source = special ? options.crossPrices : prices
     const master = tradeCityMaster[city]
-    const stationLevel = tradeStationPrestige(profile, city)
-    const prestige = PRESTIGES.find(p => p.level === stationLevel)!
-    const upgrades = profile.wulinyuan ?? {}
-    const baseTax = special ? 0.15 - (upgrades.tax ?? 0) * 0.005 : prestige.specialTax[master] ?? prestige.generalTax
-    const roleTax = getResonanceSkillTaxCutPercent(roles, city, resonanceskills_default)
+    const { prestige, roleTax, eventTax, lot } = stationGoods(city)
+    const baseTax = special ? 0.15 - (profile.wulinyuan?.tax ?? 0) * 0.005 : prestige.specialTax[master] ?? prestige.generalTax
     const offers = tradeGoods[city].flatMap(name => {
       const key = city + '/' + name
       if (!isTradeGoodUnlocked(profile, key)) return []
       const buyPrice = source[name]?.buy?.[city]?.price
       if (!Number.isFinite(buyPrice) || buyPrice <= 0) return []
-      const product = products.get(name)!
-      let buyLot = profile.buyLots[key]
-      if (buyLot == null) {
-        // 国服 TradeUpgradeConfig 99900219，累计消费的加购按货币分开，单品等级只影响本站。
-        const bonus = getResonanceSkillBuyMorePercent(roles, product, city, resonanceskills_default)
-          + getGameEventBuyMorePercent(product, city, events)
-          + (profile.investments[key] ?? 0) * tradeInvestment.percentPerLevel
-        const flat = getResonanceSkillBuyMoreFlatAmount(roles, product, resonanceskills_default)
-        if (special) {
-          // 武林源无声望加购。两种龙井的增产任务先加基础量，再算分类任务和其他百分比。
-          const extra = name === '龙井茶' ? upgrades.longjing : name === '明前龙井' ? upgrades.mingqian : 0
-          const category = upgrades[wulinyuanGoodsClass[name]] ?? 0
-          const percent = bonus + (upgrades.bonus ?? 0) + category * 10
-          buyLot = Math.round((product.buyLot[city] + (extra ?? 0) + flat) * (100 + percent) / 100)
-        } else {
-          buyLot = Math.round(product.buyLot[city] * (100 + bonus + prestige.extraBuy * 100 + globalBonus) / 100) + flat
-        }
-      }
-      const buyTax = baseTax + (getGameEventTaxVariation(product, city, events) + roleTax)
-      return [{ name, buyPrice, buyTax, buyLot }]
+      const buyTax = baseTax + (eventTax(name) + roleTax)
+      return [{ name, buyPrice, buyTax, buyLot: lot(name) }]
     })
     const rules = haggleRules(profile, city, bonuses)
-    const eventTax = (name: string) => getGameEventTaxVariation(products.get(name)!, city, events)
     return { city, offers, sellTax: baseTax + roleTax, eventTax, buy: hagglePlans(rules.buy), sell: hagglePlans(rules.sell) }
   }).filter(station => station.offers.length)
 

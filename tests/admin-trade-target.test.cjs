@@ -96,6 +96,12 @@ test('个人跨币指令经 Koishi 消息分发后保留前置 @、优先级和�
   assert.equal(followUp, '@' + target + ' 我的详细修武2 0书')
   const detail = await send(admin, DIRECT, followUp)
   assert.match(detail, /自身修武.*铁盟币优先.*421货仓\n0书路线 .*修格里城 往返 武林源$/)
+  for (const command of ['我的行情明细 修格里 0书', '我的交子明细2 0书', '我的修武明细 0书']) {
+    const cargo = await send(admin, TEXT, h.at(target), ' /' + command)
+    assert.match(cargo, /修格里城 往返 武林源\n\n去程 0书 不抬砍\n红茶 ×\d+\n装载 \d+\/421\n\n回程 0书 不抬砍\n杭白菊 ×\d+\n装载 \d+\/421$/)
+    assert.match(await send(admin, DIRECT, '@' + target + ' ' + command), /装载 \d+\/421/)
+    assert.match(await send(player, TEXT, h.at(target), ' ' + command), /只有管理员/)
+  }
   assert.match(await send(admin, TEXT, '我的交子0'), /还没有.*档案/)
   assert.deepEqual(await profiles(), before)
 })
@@ -217,7 +223,8 @@ test('管理员代查商品只显示档案信息，其他帮助和报错保留�
   const { send, profiles } = await setup(t)
   const prefix = '@' + target + ' '
   const list = await send(admin, TEXT, h.at(target), ' 跑商商品 7港')
-  assert.match(list, /桦石发财树 · 未解锁/)
+  assert.match(list, /七号自由港商品 · 单批可购买量/)
+  assert.match(list, /桦石发财树 · 未解锁 · 投资0$/m)
   assert.doesNotMatch(list, /跑商解锁|跑商投资|跑商货量/)
   const help = await send(admin, DIRECT, prefix + '跑商设置')
   assert.ok(help.includes('\n' + prefix + '跑商设置 仓600 全城10 7港20 3书'))

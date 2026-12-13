@@ -16,7 +16,7 @@ const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const rows = files.map(file => scanTs(file, source(file)))
 
 test('抬砍简写可按情况单独编辑，只有指定次数时才展示次数变量', () => {
-  const entries = rows[0].filter(row => row.fn === 'marketHaggle')
+  const entries = rows[0].filter(row => ['marketHaggle', 'legHaggle'].includes(row.fn))
   assert.equal(new Set(entries.map(row => row.title)).size, entries.length)
   const lookup = title => entries.find(row => row.title === title)?.text
   assert.equal(lookup('抬砍均满'), '满抬砍')
@@ -34,9 +34,11 @@ test('TypeScript copy covers the six help topics, account errors, permissions an
   assert.ok(help.some(row => row.title === '帮助目录' && row.text.includes('{编号与主题}')))
   assert.ok(replies.some(row => row.title === '保存档案后试算' && /{仓容}.*{路线}/.test(row.text)))
   assert.ok(replies.some(row => row.text.includes('{利润}') && row.text.includes('{综合指数}')))
-  assert.ok(replies.some(row => row.title === '极简群 · 详细行情和我的详细行情不可用' && row.text.includes('不支持本指令')))
+  assert.ok(replies.some(row => row.title === '极简群 · 详细行情和装货明细不可用' && row.text.includes('不支持本指令')))
   assert.ok(permissions.some(row => row.text.includes('{群号}')))
-  assert.ok(commands.some(row => row.text.includes('{投资等级}') && row.text.includes('{实测货量}')))
+  assert.ok(commands.some(row => row.text.includes('{投资等级}') && row.text.includes('{货量说明}')))
+  assert.ok(commands.some(row => row.title === '单批可购买量' && row.text.includes('{单批可购买量}件{实测标记}')))
+  assert.ok(commands.some(row => row.title === '未解锁的实测记录' && row.text.includes('{实测货量}')))
   assert.ok(code.some(row => row.text.includes('{最小值}') && row.text.includes('{最大值}')))
   assert.ok(form.some(row => row.text.includes('{主城数}') && row.text.includes('{乘员数}')))
   assert.ok(maa.some(row => row.text.includes('MaaResonance')))

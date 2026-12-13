@@ -48,7 +48,7 @@ export const DEFAULT_TRADE_PROFILE_URL = 'https://www.rsnswiki-deck-builder.com/
 const edits = ['跑商设置', '跑商共振', '跑商排除']
 const helpCommands = ['跑商配置帮助', '跑商帮助', '跑商档案帮助', '跑商help']
 const commands = [
-  '我的行情', '我的详细行情', ...personalMixedCommands, '跑商档案', ...helpCommands, '跑商导入', '跑商导出', '跑商重置',
+  '我的行情', '我的详细行情', '我的行情明细', ...personalMixedCommands, '跑商档案', ...helpCommands, '跑商导入', '跑商导出', '跑商重置',
   '跑商商品', '跑商乘员', '跑商配置', ...edits,
 ]
 const profileCommands = commands.filter(name => !helpCommands.includes(name))
@@ -167,26 +167,39 @@ function marketDetails(p: TradeProfile, routes: string[], mixedTitle?: string) {
   return '综合利润往返跑商行情 ' + haggle + ' ' + cityLabel + ' ' + roleLabel + ' ' + p.maxLot + '货仓' + routeList
 }
 
+// 只缩写推荐次数。达到议价目标仍会提前停，失败也计入次数。
+const fullHaggleAttempts = 8
+function legHaggle({ buyAttempts, sellAttempts }: PersonalRoute['go']) {
+  if (!buyAttempts && !sellAttempts) return '不抬砍'
+  const buyFull = buyAttempts === fullHaggleAttempts, sellFull = sellAttempts === fullHaggleAttempts
+  if (buyFull && sellFull) return '满抬砍'
+  if (!sellAttempts) return buyFull ? '砍满' : '砍' + buyAttempts
+  if (!buyAttempts) return sellFull ? '抬满' : '抬' + sellAttempts
+  if (buyFull) return '砍满抬' + sellAttempts
+  if (sellFull) return '砍' + buyAttempts + '抬满'
+  return '砍' + buyAttempts + '抬' + sellAttempts
+}
+
 export function marketHaggle(route: PersonalRoute) {
-  // 只缩写推荐次数。达到议价目标仍会提前停，失败也计入次数。
-  const full = 8
-  const attempts = ({ buyAttempts, sellAttempts }: PersonalRoute['go']) => {
-    if (!buyAttempts && !sellAttempts) return '不抬砍'
-    const buyFull = buyAttempts === full, sellFull = sellAttempts === full
-    if (buyFull && sellFull) return '满抬砍'
-    if (!sellAttempts) return buyFull ? '砍满' : '砍' + buyAttempts
-    if (!buyAttempts) return sellFull ? '抬满' : '抬' + sellAttempts
-    if (buyFull) return '砍满抬' + sellAttempts
-    if (sellFull) return '砍' + buyAttempts + '抬满'
-    return '砍' + buyAttempts + '抬' + sellAttempts
-  }
-  const go = attempts(route.go), back = attempts(route.back)
+  const go = legHaggle(route.go), back = legHaggle(route.back)
   if (go === back) {
     const { buyAttempts, sellAttempts } = route.go
-    if (buyAttempts === sellAttempts && (buyAttempts === 0 || buyAttempts === full)) return go
+    if (buyAttempts === sellAttempts && (buyAttempts === 0 || buyAttempts === fullHaggleAttempts)) return go
     return '每程' + go
   }
   return '去程' + go + ' 回程' + back
+}
+
+// 直接读入选路线的装货结果，保留购买顺序及货仓截断后的件数。
+function formatCargoPlan(route: PersonalRoute | undefined, profile: TradeProfile) {
+  if (!route) return '往返用' + profile.maxRestock + '本书时，没有合适的路线。'
+  const legText = (leg: PersonalRoute['go']) => {
+    const items = leg.combinations.filter(item => item.buyLot > 0).map(item => `${item.name} ×${item.buyLot}`).join('\n')
+    const haggle = legHaggle(leg)
+    return `${leg.restock}书 ${haggle}\n${items}\n装载 ${leg.usedLot}/${profile.maxLot}`
+  }
+  const go = legText(route.go), back = legText(route.back)
+  return `${route.from} 往返 ${route.to}\n\n去程 ${go}\n\n回程 ${back}`
 }
 
 export function shortDetailDenial() {
@@ -201,12 +214,13 @@ export function formatMixedLine(r: MixedRoute) {
 }
 
 function formatMixedPlan(
-  pairs: MixedPair[], p: TradeProfile, mixed: TradeQuery['mixed'], mode: MarketMode, prefix: string, maxRestock?: number,
+  pairs: MixedPair[], p: TradeProfile, mixed: TradeQuery['mixed'], mode: MarketMode | 'cargo', prefix: string, maxRestock?: number,
 ) {
   const { name, mode: digit } = mixed
   const key = digit === '0' ? 'byRestock' : digit === '2' ? 'tiemeng' : 'jiaozi'
   const { best, byRestock } = rankMixedRoutes(pairs, key, name === '修武' ? xiuwuCityName : undefined)
   if (!best) return name + '行情暂无可用路线'
+  if (mode === 'cargo') return formatCargoPlan(maxRestock === undefined ? best : byRestock[maxRestock], p)
   const priority = digit === '0' ? '总和优先' : digit === '2' ? '铁盟币优先' : '交子优先'
   if (mode === 'detail') {
     const mixedTitle = '自身' + name + '往返跑商行情——' + priority
@@ -285,7 +299,8 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     if (denial) return denial
     const short = market.short(session)
     const detail = command.startsWith('我的详细')
-    if (short && detail) return shortDetailDenial()
+    const cargo = command.includes('明细')
+    if (short && (detail || cargo)) return shortDetailDenial()
     const target = uid !== session.userId ? uid : undefined
     const prefix = target ? '@' + target + ' ' : ''
     // 共享的帮助、列表和报错里，示例指令独占一行或写在「」中。只改示例，保留原始档案码和行情。
@@ -337,7 +352,7 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       await db.upsert('resonance_trade_profile', [{ ...identity, settings }])
       invalidateDrafts()
     }
-    function query(p: TradeProfile, mode: 'current' | 'detail' | 'save', q: TradeQuery = {}) {
+    function query(p: TradeProfile, mode: 'current' | 'detail' | 'cargo' | 'save', q: TradeQuery = {}) {
       const prices = market.prices()
       if (!prices || !Object.keys(prices).length) return market.output('')
       const crossPrices = market.crossPrices?.()
@@ -371,6 +386,10 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       }
       if (!plan.routes.length) return market.output('按现在的报价，无双城盈利路线')
       if (mode === 'save') return market.output(formatEstimate(plan.routes[0], effective))
+      // 指定书数时查详细行情的对应档，不能拿上限以内的另一档代替。
+      if (mode === 'cargo') return market.output(formatCargoPlan(
+        q.maxRestock === undefined ? plan.routes[0] : plan.bestByRestock[q.maxRestock], effective,
+      ))
       return market.output(formatPlan(plan, effective, short ? 'short' : mode))
     }
 
@@ -440,7 +459,7 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     let q: TradeQuery
     try { q = parseTradeQuery(args, command) } catch (e) { return examples(e.message) }
     // 查行情只读当前已保存的档案，不中断正在确认的导入或重置。
-    const reply = query(p, detail ? 'detail' : 'current', q)
+    const reply = query(p, cargo ? 'cargo' : detail ? 'detail' : 'current', q)
     const id = session.event?.message?.id
     return !short && id ? h('quote', { id }) + reply : reply
   }

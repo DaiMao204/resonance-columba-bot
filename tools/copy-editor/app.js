@@ -35,10 +35,10 @@ const samples = {
   首个售价:'海角城 112%↗ 时间 14:20 售价 1200', 各地利润:600,
   行情正文:'七号自由港 ↔ 海角城', 首选标题:'综合利润往返跑商行情第一名', 排行提示:'详细行情',
 }
-const mixedCommands = ['我的交子','我的详细交子','我的修武','我的详细修武']
+const mixedCommands = ['我的交子','我的详细交子','我的交子明细','我的修武','我的详细修武','我的修武明细']
 const catalog = {
   '跑商档案': ['跑商配置','跑商配置帮助','跑商档案','跑商导入','跑商导出','跑商重置'],
-  '个人跑商': ['我的行情','我的详细行情',...mixedCommands,
+  '个人跑商': ['我的行情','我的详细行情','我的行情明细',...mixedCommands,
     '跑商设置','跑商共振','跑商商品','跑商乘员','跑商排除'],
   '跑商权限': ['跑商权限','跑商授权','跑商撤销','跑商名单'],
   '公共行情': ['当前行情','详细行情','无海行情','有行情吗','steam行情','交子','修武','交子调试','数据更新'],
@@ -224,6 +224,42 @@ function currencyPreview(row, scene, template, values) {
   return row.title.startsWith('切换交子行情优先级') ? fill(getText(row), { 首选路线:first }) : first
 }
 
+// 和机器人一样，用同一套单品、单程模板拼成去回程两段。切换版本时保留其他段落的草稿。
+function cargoPreview(row, scene, template, values) {
+  const mixed = !!values.行情名称
+  values.起点 = values.行情名称 === '修武' ? '修格里城' : '七号自由港'
+  values.终点 = mixed ? '武林源' : '修格里城'
+  const leg = (books, haggle, goods) => fill(template('单程装货格式'), {
+    用书本数:books, 议价方式:haggle,
+    装货清单:goods.map(([商品,装货件数]) => fill(template('装货单品格式'), { 商品, 装货件数 })).join('\n'),
+    装载量:goods.reduce((sum, [,count]) => sum + count, 0),
+  })
+  const go = values.起点 === '修格里城' ? [['红茶',180],['沃德烤鸡',120]] : [['啤酒',168],['坚果',126]]
+  const back = mixed ? [['杭白菊',80]] : [['红茶',60]]
+  return fill(template('往返装货正文'), {
+    去程明细:leg(2, scene === '抬砍方式' ? getText(row) : template('抬砍均满'), go),
+    回程明细:leg(1, fill(template('按次数砍价，抬满'), { 砍价次数:1 }), back),
+  })
+}
+
+function productPreview(row, template, values) {
+  const archived = row.title === '未解锁的实测记录'
+  const state = archived ? '商品未解锁' : ['商品未解锁','声望不足','常驻商品'].includes(row.title) ? row.title : '商品已解锁'
+  if (state === '声望不足') Object.assign(values, { 城市:'武林源', 编号:1, 商品:'龙井茶' })
+  else if (state === '常驻商品') Object.assign(values, { 编号:2, 商品:'坚果', 投资等级:0 })
+  else values.编号 = 7
+  $('incoming').textContent = '跑商商品 ' + values.城市
+  let amount = archived ? template(row.title) : ''
+  if (state === '商品已解锁' || state === '常驻商品') {
+    const measured = row.title === '实测标记'
+    amount = fill(template('单批可购买量'), {
+      单批可购买量:measured ? values.实测货量 : 42, 实测标记:measured ? template('实测标记') : '',
+    })
+  }
+  const product = fill(template('单件商品格式'), { 解锁状态:template(state), 货量说明:amount && ' ' + amount })
+  return fill(template('商品列表正文'), { 商品列表:product })
+}
+
 function preview(row) {
   const scene = fields.get(row.id).scene
   const personal = selected.name.startsWith('我的')
@@ -234,7 +270,14 @@ function preview(row) {
   const values = { ...samples, 详细行情指令:personal ? '我的详细行情' : '详细行情',
     前缀: template('行情标题前缀'), 指令:selected.name }
   const personalMixed = mixedCommands.includes(selected.name)
-  if (personalMixed) values.行情名称 = selected.name.slice(-2)
+  if (personalMixed) values.行情名称 = selected.name.includes('修武') ? '修武' : '交子'
+  const cargo = selected.name.endsWith('明细')
+  if (cargo) {
+    const query = $('search').value.trim()
+    const name = selected.aliases.includes(query) ? query : selected.name
+    values.用书本数 = 3
+    $('incoming').textContent = name + (row.title === '指定用书数没有路线' ? ' 3书' : '')
+  }
   if (template('往返不同')) {
     values.去程议价 = row.title === '往返相同'
       ? fill(template('抬价和砍价'), { 砍价次数:3, 抬价次数:4 }) : template('抬砍均满')
@@ -247,6 +290,10 @@ function preview(row) {
   }
   // 多段组成一条回复时，用同页的实时草稿填入标题、路线和前缀。
   let value = ['时价','买价','详价'].includes(selected.name) ? pricePreview(row,scene,template) : getText(row)
+  if (cargo && (scene === '装货明细' || scene === '抬砍方式' || value.includes('{行情正文}'))) {
+    const body = cargoPreview(row,scene,template,values)
+    value = scene === '无数据与缓存' ? fill(value, { 行情正文:body }) : body
+  }
   if (['首选路线','路线明细','跨币行情','排序方式'].includes(scene) || (personalMixed && scene === '详细行情正文') ||
       (['交子','修武'].includes(scene) && /行情标题|排行的指令/.test(row.title))) {
     value = currencyPreview(row,scene,template,values)
@@ -297,10 +344,7 @@ function preview(row) {
     if (row.title !== '乘员列表正文') values.乘员列表 = '乘员甲1 · ' + value
     value = template('乘员列表正文')
   } else if (scene === '商品列表') {
-    const state = ['商品未解锁','声望不足','商品已解锁','常驻商品'].includes(row.title)
-      ? value : template('商品已解锁')
-    const product = fill(template('单件商品格式'), { 解锁状态:state })
-    value = fill(template('商品列表正文'), { 商品列表:product })
+    value = productPreview(row,template,values)
   }
   const normal = template('普通路线')
   const first = template('公共与个人行情')

@@ -83,9 +83,9 @@ test('配置页导入的商品记录在 QQ 修改其他字段后保持不变', (
   updated = edit(updated, '跑商共振', '满共振 朱利安3')
   updated = edit(updated, '跑商排除', '海角')
   for (const [key,value] of Object.entries(settings)) assert.deepEqual(updated[key], value, key)
-  assert.match(list(updated, '跑商商品', '修格里'), /发动机 · 未解锁 · 投资3 · 实测—/)
-  assert.match(list(updated, '跑商商品', '修格里'), /红茶 · 常驻 · 投资0 · 实测—/)
-  assert.match(list(updated, '跑商商品', '铁盟'), /弹丸加速装置 · .*投资20 · 实测30/)
+  assert.match(list(updated, '跑商商品', '修格里'), /发动机 · 未解锁 · 投资3$/m)
+  assert.match(list(updated, '跑商商品', '修格里'), /红茶 · 常驻 · 投资0 · 143件$/m)
+  assert.match(list(updated, '跑商商品', '铁盟'), /弹丸加速装置 · 已解锁 · 投资20 · 30件（实测）$/m)
 })
 
 test('按站查询商品只读，保留编号、状态和配置页填入的数值', () => {
@@ -98,12 +98,17 @@ test('按站查询商品只读，保留编号、状态和配置页填入的数�
   for (const [city, names] of Object.entries(tradeGoods)) {
     const shown = list(fresh(), '跑商商品', city)
     assert.doesNotMatch(shown, /跑商解锁|跑商货量|跑商投资|按编号改解锁/)
-    assert.equal(shown.split('\n').length, names.length + 1)
+    const [title, ...lines] = shown.split('\n')
+    assert.equal(title, city + '商品 · 单批可购买量')
+    assert.equal(lines.length, names.length)
     for (const [i, name] of names.entries()) {
       const manual = needsTradeUnlock(city, name)
       const level = tradeGoodPrestige[city + '/' + name]
       const state = [manual && '未解锁', level && '需声望' + level + '级'].filter(Boolean).join('，') || '常驻'
-      assert.ok(shown.includes((i + 1) + '. ' + name + ' · ' + state + ' · 投资— · 实测—'), city + name)
+      const prefix = (i + 1) + '. ' + name + ' · ' + state + ' · 投资0'
+      assert.ok(lines[i].startsWith(prefix), city + name)
+      if (manual || level) assert.equal(lines[i], prefix)
+      else assert.match(lines[i].slice(prefix.length), /^ · [1-9]\d*件$/)
     }
   }
   const p = imported({
@@ -112,7 +117,7 @@ test('按站查询商品只读，保留编号、状态和配置页填入的数�
   })
   const before = JSON.parse(JSON.stringify(p))
   const shown = list(p, '跑商商品', '7港')
-  assert.match(shown, /2\. 坚果 · 常驻 · 投资0 · 实测234/)
+  assert.match(shown, /2\. 坚果 · 常驻 · 投资0 · 234件（实测）$/m)
   assert.match(shown, /7\. 桦石发财树 · 已解锁/)
   assert.match(shown, /9\. 人工晶花 · 未解锁/)
   assert.doesNotMatch(shown, /估|公共设置|发动机/)
@@ -120,6 +125,21 @@ test('按站查询商品只读，保留编号、状态和配置页填入的数�
   const all = imported({ allUnlocked: true })
   assert.match(list(all, '跑商商品', '7港'), /9\. 人工晶花 · 已解锁/)
   assert.match(list(fresh(), '跑商商品', '7港'), /7\. 桦石发财树 · 未解锁/)
+})
+
+test('商品单批数量不受排除城市、仓容和进货书影响，投资按站点计算，实测不叠加加购', () => {
+  const p = {
+    ...fresh(), maxLot: 1, maxRestock: 10, excluded: ['修格里城', '铁盟哨站'],
+    allUnlocked: true, investments: { '修格里城/弹丸加速装置': 10 },
+  }
+  const city = list(p, '跑商商品', '修格里')
+  assert.match(city, /红茶 · 常驻 · 投资0 · 30件$/m)
+  assert.match(city, /弹丸加速装置 · 已解锁 · 投资10 · 27件$/m)
+  assert.match(list(p, '跑商商品', '铁盟'), /弹丸加速装置 · 已解锁 · 投资0 · 18件$/m)
+  const redTea = { ...p, redTea: true }
+  assert.match(list(redTea, '跑商商品', '修'), /红茶 · 常驻 · 投资0 · 45件$/m)
+  const measured = { ...redTea, maxRoles: true, buyLots: { '修格里城/红茶': 52 } }
+  assert.match(list(measured, '跑商商品', '修'), /红茶 · 常驻 · 投资0 · 52件（实测）$/m)
 })
 
 test('编辑器整段读写商品、乘员和议价名单，不再暴露旧商品编辑指令', () => {
@@ -211,13 +231,15 @@ test('exclude and restore operate on stations and query overrides remain optiona
   assert.deepEqual(query(''), {})
   assert.deepEqual(query('7港 3书'), { from: '七号自由港', maxRestock: 3 })
   assert.deepEqual(query('0书 从铁盟出发'), { from: '铁盟哨站', maxRestock: 0 })
-  for (const args of ['7港 港', '1书 2书', '11书', '不存在']) assert.throws(() => query(args))
+  for (const command of ['我的行情', '我的行情明细']) {
+    assert.throws(() => query('7港 修格里', command), new RegExp(command + ' 7港 3书'))
+    for (const args of ['1书 2书', '11书', '不存在']) assert.throws(() => query(args, command))
+  }
 })
 
 test('交子和修武区分优先级数字与用书上限，重复参数或试图改站时拒绝查询', () => {
   for (const name of ['交子', '修武']) {
-    for (const prefix of ['我的', '我的详细']) {
-      const command = prefix + name
+    for (const command of ['我的' + name, '我的详细' + name, '我的' + name + '明细']) {
       assert.deepEqual(query('0书', command), { mixed: { name, mode: '1' }, maxRestock: 0 })
       for (const mode of ['0', '1', '2']) {
         const expected = { mixed: { name, mode }, maxRestock: 10 }
@@ -244,12 +266,12 @@ test('武林源和武林都可指定起点、排除恢复和修改乘员，导�
   }), '跑商设置', '武林声望6 蓝鹊儿4 美琪5')
   assert.match(list(p, '跑商乘员', '武林'), /蓝鹊儿4 .*特产.*减税/)
   assert.match(list(p, '跑商乘员', '武林源'), /美琪4 .*家用机器人/)
-  assert.match(list(p, '跑商商品', '武林'), /龙井茶 · 需声望7级 · 投资4 · 实测21/)
+  assert.match(list(p, '跑商商品', '武林'), /龙井茶 · 需声望7级 · 投资4 · 档案实测21件$/m)
   assert.equal(isTradeGoodUnlocked(p, '武林源/龙井茶'), false)
   assert.equal(isTradeGoodUnlocked(p, '武林源/明前龙井'), true)
   p = edit(p, '跑商设置', '武林源7')
   assert.equal(isTradeGoodUnlocked(p, '武林源/龙井茶'), true)
-  assert.match(list(p, '跑商商品', '武林源'), /龙井茶 · 已解锁/)
+  assert.match(list(p, '跑商商品', '武林源'), /龙井茶 · 已解锁 · 投资4 · 21件（实测）$/m)
 })
 
 test('all supported stations, goods and roles round-trip by their official names', () => {
@@ -259,7 +281,10 @@ test('all supported stations, goods and roles round-trip by their official names
     const p = imported({ buyLots })
     assert.deepEqual(p.buyLots, buyLots)
     const shown = list(p, '跑商商品', city)
-    for (const goods of tradeGoods[city]) assert.ok(shown.split('\n').some(row => row.includes('. ' + goods + ' ·') && row.endsWith('实测8')), city + goods)
+    for (const goods of tradeGoods[city]) {
+      const suffix = isTradeGoodUnlocked(p, city + '/' + goods) ? ' · 8件（实测）' : ' · 档案实测8件'
+      assert.ok(shown.split('\n').some(row => row.includes('. ' + goods + ' ·') && row.endsWith(suffix)), city + goods)
+    }
   }
   for (const name of tradeRoles) {
     if (tradeRoleTiers[name]) assert.equal(edit(fresh(), '跑商共振', name + '2').roles[name], 2, name)

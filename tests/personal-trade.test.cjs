@@ -166,6 +166,87 @@ function personalMixedPrices() {
   }
 }
 
+test('我的行情明细默认跟随第一名，指定书数看该档的实际装车量，反向出发会对调两程', async t => {
+  const { send, state, rows } = await setup(t)
+  const offer = (from, to, price) => ({ buy: pricesOf({ [from]: 100 }), sell: pricesOf({ [to]: price }) })
+  state.prices = {
+    红茶: offer('修格里城', '七号自由港', 2100),
+    罐头: offer('修格里城', '七号自由港', 800),
+    发动机: offer('修格里城', '七号自由港', 99999), // 未解锁
+    啤酒: offer('七号自由港', '修格里城', 600),
+    斑节虾: offer('七号自由港', '修格里城', 500),
+  }
+  await importProfile(send, {
+    ...createTradeProfile(), maxLot: 100, maxRestock: 2, bargainPercent: 0, raisePercent: 0,
+    buyLots: { '修格里城/红茶': 25, '修格里城/罐头': 28, '七号自由港/啤酒': 20, '七号自由港/斑节虾': 10 },
+  })
+  const before = await rows()
+  const top = await send('我的行情')
+  const ranking = await send('我的详细行情')
+  assert.match(top, /1书路线 .*1\+0 不抬砍 修格里城 往返 七号自由港/)
+  assert.match(ranking, /2书路线 .*2\+0 不抬砍 修格里城 往返 七号自由港/)
+  assert.doesNotMatch(top + ranking, /×|装载|红茶|斑节虾/)
+  assert.ok(isPersonalTradeMessage('我的行情明细 7港 4书'))
+  // 1 书时罐头能买 56 件，但扣除 50 件红茶后只剩 50 仓。
+  const best = await send('我的行情明细')
+  assert.equal(best, '修格里城 往返 七号自由港\n\n去程 1书 不抬砍\n红茶 ×50\n罐头 ×50\n装载 100/100\n\n回程 0书 不抬砍\n啤酒 ×20\n斑节虾 ×10\n装载 30/100')
+  assert.equal(await send('我的行情明细 1书'), best)
+  assert.match(await send('我的行情明细 0书'), /去程 0书 不抬砍\n红茶 ×25\n罐头 ×28\n装载 53\/100/)
+  assert.match(await send('我的行情明细 2书'), /去程 2书 不抬砍\n红茶 ×75\n罐头 ×25\n装载 100\/100/)
+  // 反向且超过档案用书上限，回程高利润货已装满，不再列出罐头。
+  assert.equal(await send('我的行情明细 7港 4书'),
+    '七号自由港 往返 修格里城\n\n去程 1书 不抬砍\n啤酒 ×40\n斑节虾 ×20\n装载 60/100\n\n回程 3书 不抬砍\n红茶 ×100\n装载 100/100')
+  assert.equal(await send('我的行情'), top)
+  assert.equal(await send('我的详细行情'), ranking)
+  state.stale = true
+  assert.equal(await send('我的行情明细'), '缓存行情 ' + best)
+  state.prices = undefined
+  assert.equal(await send('我的行情明细'), '尚未就绪')
+  assert.deepEqual(await rows(), before)
+})
+
+test('个人交子和修武明细取各自目标的冠军，指定书数或从武林源出发时使用对应的货物', async t => {
+  const { send, state, rows } = await setup(t)
+  state.prices = state.crossPrices = personalMixedPrices()
+  await send('跑商设置 仓110 议价0 2书')
+  const before = await rows()
+  for (const name of ['我的交子明细', '我的修武明细']) {
+    for (const suffix of ['', '0', '1', '2']) assert.ok(isPersonalTradeMessage(name + suffix))
+    assert.equal(await send(name), await send(name + '1'))
+    assert.equal(await send(name + '0'),
+      '修格里城 往返 武林源\n\n去程 1书 不抬砍\n罐头 ×90\n装载 90/110\n\n回程 1书 不抬砍\n杭白菊 ×90\n装载 90/110')
+  }
+  assert.match(await send('我的交子明细'), /^七号自由港 往返 武林源\n\n去程 1书 不抬砍\n啤酒 ×110/)
+  assert.match(await send('我的交子明细2'), /^澄明数据中心 往返 武林源[\s\S]*回程 1书 不抬砍\n杭白菊 ×90/)
+  assert.equal(await send('我的交子明细2 3书'),
+    '澄明数据中心 往返 武林源\n\n去程 0书 不抬砍\n火车玩具 ×40\n装载 40/110\n\n回程 3书 不抬砍\n杭白菊 ×110\n装载 110/110')
+  assert.match(await send('我的修武明细'), /^修格里城 往返 武林源\n\n去程 2书 不抬砍\n罐头 ×110/)
+  assert.match(await send('我的修武明细2'), /^修格里城 往返 武林源[\s\S]*回程 2书 不抬砍\n杭白菊 ×110/)
+  assert.match(await send('我的行情明细 武林源 0书'), /^武林源 往返 修格里城\n\n去程 0书 不抬砍\n杭白菊 ×45[\s\S]*回程 0书 不抬砍\n罐头 ×45/)
+  for (const name of ['交子', '修武']) {
+    assert.doesNotMatch(await send('我的' + name), /装载|×/)
+    assert.doesNotMatch(await send('我的详细' + name), /装载|×/)
+  }
+  assert.deepEqual(await rows(), before)
+})
+
+test('跨币明细指定的用书档无双币盈利路线时，不借用其他档位', async t => {
+  const { send, state } = await setup(t)
+  // 0+0、1+1 都盈利，但只给一程加一本书会让另一种货币亏损。
+  state.prices = state.crossPrices = {
+    罐头: { buy: pricesOf({ 修格里城: 100 }), sell: pricesOf({ 武林源: 180 }) },
+    杭白菊: { buy: pricesOf({ 武林源: 100 }), sell: pricesOf({ 修格里城: 180 }) },
+  }
+  await send('跑商设置 仓110 议价0 2书')
+  for (const command of ['我的行情明细 武林源', '我的交子明细', '我的修武明细2']) {
+    assert.match(await send(command + ' 0书'), /去程 0书[\s\S]*回程 0书/)
+    const missing = await send(command + ' 1书')
+    assert.match(missing, /1本书.*没有合适的路线/)
+    assert.doesNotMatch(missing, /装载|×/)
+    assert.match(await send(command + ' 2书'), /去程 1书[\s\S]*回程 1书/)
+  }
+})
+
 test('个人交子三种排序分别选出不同城市，修武固定城市但重算用书分配，首选与详情一致', async t => {
   const { send, state, rows } = await setup(t)
   state.crossPrices = personalMixedPrices()
@@ -248,7 +329,7 @@ test('个人跨币查询遵循玩家档案、管理员代查、群授权和极�
 test('个人交子与修武跟随跨币报价刷新，排除修格里城不让修武回退到其他路线', async t => {
   const { send, state } = await setup(t)
   state.prices = personalMixedPrices()
-  const queries = ['我的交子', '我的详细修武2']
+  const queries = ['我的交子', '我的详细修武2', '我的交子明细1', '我的修武明细2', '我的行情明细 武林源']
   await send('跑商设置 仓110 议价0 2书')
   for (const command of queries) assert.match(await send(command), /暂无可用报价/)
   state.crossPrices = personalMixedPrices()
@@ -257,6 +338,7 @@ test('个人交子与修武跟随跨币报价刷新，排除修格里城不让�
   await send('跑商排除 修格里城')
   assert.match(await send('我的交子'), /七号自由港 往返 武林源/)
   assert.match(await send('我的修武'), /已排除修格里城|修格里城已排除/)
+  assert.match(await send('我的修武明细 2书'), /已排除修格里城|修格里城已排除/)
   await send('跑商排除 恢复修格里城')
   await send('跑商排除 武林源')
   for (const command of queries) assert.match(await send(command), /已排除武林源/)
@@ -316,8 +398,8 @@ test('玩了一段时间预设导入 QQ 后默认全开，单独关闭的商品�
   assert.equal(saved.roles.苍叶, 5)
   assert.match(await send('我的详细行情'), /贸易50级/)
   const list = await send('跑商商品 7港')
-  assert.match(list, /石墨烯 · 已解锁/)
-  assert.match(list, /桦石发财树 · 未解锁/)
+  assert.match(list, /石墨烯 · 已解锁 · 投资0 · \d+件/)
+  assert.match(list, /桦石发财树 · 未解锁 · 投资0$/m)
   assert.equal(await send('跑商导出'), '跑商导入 ' + encodeTradeCode(profile))
 })
 
@@ -402,6 +484,7 @@ test('个人行情按档案给出第一名和逐档排行，不显示货物', as
     '自身综合利润往返跑商行情第一名', lines[3], '具体排行请使用指令 我的详细行情 查看',
   ])
   assert.match(lines[3], /^3书路线 综合参考利润 \d+ 1\+2 去程砍2抬3 回程砍2抬5 七号自由港 往返 岚心城$/)
+  assert.match(await send('我的行情明细'), /^七号自由港 往返 岚心城\n\n去程 1书 砍2抬3[\s\S]*回程 2书 砍2抬5/)
   for (const message of [top, detailed]) {
     assert.doesNotMatch(message, /商品|解锁|桦石发财树|跑商[123]|×|备选|个人预估|综合指数|配置帮助|加购/)
   }
@@ -433,6 +516,11 @@ test('极简群先核对授权，再拒绝个人详细行情，管理员代查�
   await send('跑商授权 ' + players.bob, 'alice', 'short')
   assert.equal(await detail(), shortDetailDenial())
   assert.deepEqual(await rows(), [])
+  for (const command of ['我的行情明细 7港 1书', '我的交子明细2 3书', '我的修武明细']) {
+    assert.equal(await send(command, 'bob', 'short'), shortDetailDenial())
+    assert.match(await send(command, 'carol', 'steam'), /仅支持官服/)
+    assert.match(await send(command, 'bob'), /还没有.*档案/)
+  }
   await send('跑商设置 仓600 全城10 7港20 3书 贸易60', 'bob')
   const before = await rows()
   const normal = await send('我的详细行情', 'bob')
@@ -443,6 +531,7 @@ test('极简群先核对授权，再拒绝个人详细行情，管理员代查�
   assert.match(await send('@' + players.alice + ' 我的详细行情', 'bob', 'short'), /只有(?:跑商)?管理员能指定其他玩家/)
   assert.match(normal, /^自身综合利润往返跑商行情 /)
   assert.equal(await send('@' + players.bob + ' 我的详细行情', 'alice', 'short'), normal)
+  assert.equal(await send('@' + players.bob + ' 我的行情明细', 'alice', 'short'), await send('我的行情明细', 'bob'))
   assert.deepEqual(await rows(), before)
 })
 
@@ -523,7 +612,8 @@ test('商品解锁、单品投资、实测货量和全局加购随配置页档�
   const before = await rows()
   assert.deepEqual(JSON.parse(before[0].settings), profile)
   const list = await send('跑商商品 7港', 'bob')
-  assert.match(list, /桦石发财树 · 已解锁 · 投资5 · 实测123/)
+  assert.match(list, /七号自由港商品 · 单批可购买量/)
+  assert.match(list, /桦石发财树 · 已解锁 · 投资5 · 123件（实测）/)
   assert.doesNotMatch(list, /跑商解锁|跑商投资|跑商货量/)
   assert.ok((await send('跑商配置', 'bob')).includes('#profile=' + code))
   const page = await send('跑商档案', 'bob')

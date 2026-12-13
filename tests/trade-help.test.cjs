@@ -19,7 +19,8 @@ const topics = [
   ['调整货仓、声望与议价', '货仓、声望与议价', '声望', '议价', '跑商设置'],
   ['调整乘员共振', '乘员共振', '乘员', '跑商共振', '跑商乘员'],
   ['调整排除城市', '排除城市', '跑商排除'],
-  ['查行情', '行情', '我的行情', '我的详细行情', '起点', '交子', '修武', '我的交子0', '我的详细修武2'],
+  ['查行情', '行情', '我的行情', '我的详细行情', '起点', '交子', '修武', '我的交子0', '我的详细修武2',
+    '跑商商品', '可购量', '明细', '我的行情明细', '我的交子明细2', '我的修武明细0'],
   ['档案', '跑商档案', '跑商导入', '跑商导出', '跑商重置', 'MaaResonance'],
 ]
 
@@ -61,12 +62,13 @@ test('按页码、主题或指令检索同一页，极简群也能查询每个�
   assert.equal(tradeHelp('跨币'), tradeHelp('5'))
   assert.match(tradeHelp('4'), /跑商排除 恢复武林源/)
   assert.match(tradeHelp('5', true), /发「我的行情」看第一名/)
-  assert.doesNotMatch(tradeHelp('5', true), /我的详细行情/)
+  assert.match(tradeHelp('5'), /跑商商品 7港[\s\S]*我的行情明细 3书[\s\S]*我的交子明细.*我的修武明细/)
+  assert.doesNotMatch(tradeHelp('5', true), /我的详细行情|明细/)
 })
 
 test('已移除的商品设置页、别名和示例在各身份、配置页及群模式下均不可见', () => {
   const removed = [
-    '7', '8', '调整商品解锁', '商品解锁', '商品', '解锁', '开锁', '锁定', '编号', '跑商商品', '跑商解锁',
+    '7', '8', '调整商品解锁', '商品解锁', '商品', '解锁', '开锁', '锁定', '编号', '跑商解锁',
     '调整投资与实测货量', '投资与实测货量', '投资', '交易品投资', '实测', '货量', '实测货量', '投资货量',
     '进货量', '加购', '全局加购', '全交易所进货量提升', '加成', '跑商投资', '跑商货量', '跑商投资 修格里 发动机3',
   ]
@@ -99,13 +101,14 @@ test('目录和六页帮助里的设置、共振、排除和行情示例能用�
       assert.doesNotThrow(() => parseTradeEdit(p, command, args), line)
     } else if (['跑商乘员', '跑商商品'].includes(command)) {
       assert.doesNotThrow(() => formatTradeList(p, command, args), line)
-    } else if (/^我的(?:详细)?(?:行情|交子|修武)[012]?$/.test(command)) {
+    } else if (/^我的(?:详细)?(?:行情|交子|修武)(?:明细)?[012]?$/.test(command)) {
       const query = parseTradeQuery(args, command)
-      if (!command.endsWith('行情')) assert.ok(query.mixed, line)
+      if (!command.includes('行情')) assert.ok(query.mixed, line)
     } else continue
     checked.add(command)
   }
-  for (const command of ['跑商设置','跑商共振','跑商排除','我的行情','我的详细行情','我的交子','我的修武','我的详细交子','我的详细修武']) assert.ok(checked.has(command), command)
+  for (const command of ['跑商设置','跑商共振','跑商排除','跑商商品','我的行情','我的详细行情','我的交子','我的修武','我的详细交子','我的详细修武',
+    '我的行情明细', '我的交子明细', '我的修武明细']) assert.ok(checked.has(command), command)
   assert.match(tradeHelp('声望'), /仓600 全城10 7港20 3书/)
   for (const short of [false, true]) {
     assert.match(tradeHelp('2', short), /全城：统一声望，清空单城设置[\s\S]*累计砍价目标[\s\S]*累计抬价目标/)

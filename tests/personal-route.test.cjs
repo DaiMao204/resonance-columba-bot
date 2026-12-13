@@ -7,6 +7,7 @@ const source = buildSync({
   stdin: {
     contents: `
       export * from './utils/personal-route'
+      export { formatTradeList } from './utils/trade-commands'
       export * from './utils/trade-haggle'
       export * from './utils/mixed-route'
       export * from './interfaces/trade-profile'
@@ -28,7 +29,7 @@ const source = buildSync({
 }).outputFiles[0].text
 const bundle = { exports: {} }
 new Function('module', 'require', source)(bundle, require)
-const { planPersonalRoutes: plan, createTradeProfile, calculateOneGraphBuyCombinations,
+const { planPersonalRoutes: plan, formatTradeList, createTradeProfile, calculateOneGraphBuyCombinations,
   tradeRoleTiers, tradeRoleTier, BotConfig, setPublicData } = bundle.exports
 
 const city = '修格里城', port = '七号自由港'
@@ -42,6 +43,12 @@ const market = {
   发动机: offer(city, port, 100, 2400),
   红茶: offer(city, port, 100, 125),
   斑节虾: offer(port, city, 100, 200),
+}
+
+// 这些单品路线不使用进货书，仓容足够装下一整批。
+function checkListedLot(p, station, name, usedLot) {
+  const line = formatTradeList(p, '跑商商品', station).split('\n').find(row => row.includes('. ' + name + ' ·'))
+  assert.equal(Number(/ · (\d+)件(?:（实测）)?$/.exec(line)?.[1]), usedLot, station + line)
 }
 
 test('0 级声望没有加购，修格里城税率 10%、七号自由港税率 7%，单城 0 级覆盖默认值', () => {
@@ -118,8 +125,10 @@ test('主城声望、特税、双向减税和活动加购分别计入对应货�
   const first = plan(prices, p, { from: city }).routes[0]
   // 修格里城声望 20 税 5%，隼减 1%，红茶再减 5%。七号自由港声望 10 税 4.5%。
   assert.equal(first.go.usedLot, 105)
+  checkListedLot(p, city, '红茶', first.go.usedLot)
   assert.equal(first.go.profit, 105 * 965)
   assert.equal(first.back.usedLot, 84)
+  checkListedLot(p, port, '斑节虾', first.back.usedLot)
   assert.equal(first.back.profit, 84 * 915)
   assert.equal(first.fatigue, 54)
   assert.equal(first.score, Math.round(first.profit / 54))
@@ -133,9 +142,13 @@ test('百分比和投资先取整再加固定量，实测直接覆盖，锁定�
   const prices = { 航天半导体: offer(launch, port, 100, 500), 啤酒: offer(port, launch, 100, 220) }
   const p = profile({ globalBonus: 10, unlocked: { [key]: true }, investments: { [key]: 8 }, roles: { 露比: 4 } })
   const run = patch => plan(prices, { ...p, ...patch }, { from: launch })
-  assert.equal(run({}).routes[0].go.usedLot, 9) // round(3 × (1 + 100% + 10% + 8 × 5%)) + 1
-  const measured = run({ buyLots: { [key]: 2 } })
+  const computed = run({}).routes[0].go.usedLot
+  assert.equal(computed, 9) // round(3 × (1 + 100% + 10% + 8 × 5%)) + 1
+  checkListedLot(p, launch, '航天半导体', computed)
+  const buyLots = { [key]: 2 }
+  const measured = run({ buyLots })
   assert.equal(measured.routes[0].go.usedLot, 2)
+  checkListedLot({ ...p, buyLots }, launch, '航天半导体', measured.routes[0].go.usedLot)
   assert.deepEqual(run({ buyLots: { [key]: 2 }, allUnlocked: true, unlocked: { [key]: false } }).routes, [])
 })
 
@@ -299,10 +312,14 @@ test('两种龙井先叠加当地基础量再算任务分类与单品投资，�
   for (const [name, amount] of [['龙井茶', 45], ['明前龙井', 23]]) {
     const key = '武林源/' + name
     const prices = { 红茶: offer(city, '武林源', 100, 3000), [name]: offer('武林源', city, 400, 2000) }
-    const run = patch => plan(prices, profile({
-      unlocked: { [key]: true }, investments: { [key]: 10 }, wulinyuan: { longjing: 9, mingqian: 6, class3: 10 }, ...patch,
-    }), { crossPrices: prices }).routes[0]
-    assert.equal(run({}).back.usedLot, amount)
+    const p = profile({
+      unlocked: { [key]: true }, investments: { [key]: 10 }, wulinyuan: { longjing: 9, mingqian: 6, class3: 10 },
+      globalBonus: 56,
+    })
+    const run = patch => plan(prices, { ...p, ...patch }, { crossPrices: prices }).routes[0]
+    const usedLot = run({}).back.usedLot
+    assert.equal(usedLot, amount)
+    checkListedLot({ ...p, excluded: ['武林源'] }, '武林源', name, usedLot)
     assert.equal(run({ unlocked: {} }), undefined)
     if (name === '龙井茶') assert.equal(run({ prestige: { 武林源: 6 } }), undefined)
   }

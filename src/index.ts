@@ -924,7 +924,7 @@ function get_generalProfitIndex(maxRestock, onegraphBuyCombinationsGo, onegraphB
     "toCity":topProfits['byGeneralProfitIndex']['goAndReturn'][0]['toCity'],
     "toCityRestock":topProfits['byGeneralProfitIndex']['goAndReturn'][0]['reco']['goAndReturn'][1]['restock'],
     "generalProfitIndex":topProfits['byGeneralProfitIndex']['goAndReturn'][0]['generalProfitIndex'],
-    "Bargain":"全抬砍",
+    "Bargain":"满抬砍",
   }
 
   const top_goAndNoReturnBargain = {
@@ -944,7 +944,7 @@ function get_generalProfitIndex(maxRestock, onegraphBuyCombinationsGo, onegraphB
     "toCity":topProfitsNoReturnBargain['byGeneralProfitIndex']['goAndReturn'][0]['toCity'],
     "toCityRestock":topProfitsNoReturnBargain['byGeneralProfitIndex']['goAndReturn'][0]['reco']['goAndReturn'][1]['restock'],
     "generalProfitIndex":topProfitsNoReturnBargain['byGeneralProfitIndex']['goAndReturn'][0]['generalProfitIndex'],
-    "Bargain":"全抬砍"
+    "Bargain":"满抬砍"
   }
 
   let low_top_goAndNoReturnBargain = {
@@ -966,7 +966,7 @@ function get_generalProfitIndex(maxRestock, onegraphBuyCombinationsGo, onegraphB
         "toCity":topProfits['byGeneralProfitIndex']['goAndReturn'][low]['toCity'],
         "toCityRestock":topProfits['byGeneralProfitIndex']['goAndReturn'][low]['reco']['goAndReturn'][1]['restock'],
         "generalProfitIndex":topProfits['byGeneralProfitIndex']['goAndReturn'][low]['generalProfitIndex'],
-        "Bargain":"全抬砍"
+        "Bargain":"满抬砍"
       }
       break
     }

@@ -9,7 +9,7 @@ const source = buildSync({
       export { tradePresets } from './tools/trade-profile/presets'
       export { encodeTradeCode, decodeTradeCode } from './src/utils/trade-code'
       export { planPersonalRoutes, planPublicRoutes } from './src/utils/personal-route'
-      export { BotConfig } from './src/interfaces/player-config'
+      export { BotConfig, BotConfigSteam, BotConfigNoReturnBargainSteam } from './src/interfaces/player-config'
       export { createTradeProfile, isTradeGoodUnlocked, tradeCities, tradeCityMaster, tradeGoods } from './src/interfaces/trade-profile'
       export { PRODUCT_UNLOCK_CONDITIONS } from './src/data/products'
       export { products_default } from './src/data/data'
@@ -26,9 +26,22 @@ const { beginner, regular, graduate } = tradePresets
 const stations = p => tradeCities.filter(city => !p.excluded.includes(city))
 const startingCities = ['修格里城', '七号自由港', '曼德矿场']
 
-test('刚入坑保留主线 1-10 后的三个常驻站和武林源，初始四节车厢和贸易 1 级', () => {
-  assert.deepEqual(stations(beginner), [...startingCities, '武林源'])
-  assert.equal(beginner.maxLot, 225)
+test('中档和毕业预设默认开启红茶战争，空白档、刚入坑和 Steam 保持关闭', () => {
+  assert.equal(createTradeProfile().redTea, false)
+  assert.equal(beginner.redTea, false)
+  assert.equal(entry.exports.BotConfigSteam.events.红茶战争.activated, false)
+  assert.equal(entry.exports.BotConfigNoReturnBargainSteam.events.红茶战争.activated, false)
+  for (const p of [regular, graduate]) {
+    assert.equal(p.redTea, true)
+    assert.equal(decodeTradeCode(encodeTradeCode({ ...p, redTea: false })).redTea, false)
+  }
+})
+
+test('刚入坑比中档少发射中心和战备工厂，保留 8 个常驻站和武林源，300 仓 3 本书', () => {
+  assert.deepEqual(stations(beginner), stations(regular).filter(city =>
+    city !== '阿妮塔发射中心' && city !== '阿妮塔战备工厂'))
+  assert.equal(beginner.maxLot, 300)
+  assert.equal(beginner.maxLot, createTradeProfile().maxLot)
   assert.equal(beginner.maxRestock, 3)
   assert.equal(beginner.defaultPrestige, 0)
   assert.equal(beginner.maxRoles, false)
@@ -64,14 +77,23 @@ test('毕业预设沿用国服当前行情，所有普通站点和商品都开�
   }
 })
 
-test('玩了一段时间包含五座主城和所属站点，共振和解锁留给玩家补填', () => {
-  assert.deepEqual([regular.maxLot, regular.tradeLevel, regular.defaultPrestige, regular.maxRestock], [600, 40, 10, 6])
+test('玩了一段时间为贸易 50 级，商品全解锁，波克士及三星、四星乘员满振', () => {
+  assert.deepEqual([regular.maxLot, regular.tradeLevel, regular.defaultPrestige, regular.maxRestock], [600, 50, 10, 6])
   assert.deepEqual(stations(regular).sort(), [
     ...startingCities, '澄明数据中心', '阿妮塔发射中心', '铁盟哨站', '阿妮塔战备工厂',
     '阿妮塔能源研究所', '荒原站', '淘金乐园', '武林源',
   ].sort())
   assert.equal(regular.maxRoles, false)
-  assert.deepEqual(regular.roles, {})
+  const { 波克士, ...others } = regular.roles
+  assert.equal(波克士, 4)
+  assert.equal(Object.keys(others).length, 25)
+  assert.equal(Object.values(others).filter(level => level === 4).length, 10)
+  assert.equal(Object.values(others).filter(level => level === 5).length, 15)
+  assert.equal(regular.roles.朱利安, 4)
+  assert.equal(regular.roles.菲妮娅, 5)
+  assert.equal(regular.roles['菲妮娅·烁梦'], undefined)
+  assert.equal(regular.roles.苍叶, 5)
+  assert.equal(regular.roles.海因里希, 5)
   assert.deepEqual([regular.bargainPercent, regular.raisePercent], [20, 20])
 })
 
@@ -107,7 +129,7 @@ const thresholds = {
   阿妮塔发射中心: ['阿妮塔发射中心', { 航天半导体: 320, 太阳电池阵: 160, 蜂窝防热烧蚀材料: 80, 高导热陶瓷: 40 }],
 }
 
-test('常驻站的新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任务商品，毕业预设全开', () => {
+test('新档和刚入坑默认锁定常驻站的 53 项投资商品和 1 项任务商品，中档和毕业全部解锁', () => {
   const locked = {}
   for (const [city, [master, goods]] of Object.entries(thresholds)) {
     assert.equal(tradeCityMaster[city], master, city)
@@ -122,13 +144,14 @@ test('常驻站的新档、刚入坑和中档只锁定 53 项个人投资商品�
   // HomeGoodsQuotationFactory 84707788 需要任务 81003448。石油的增产任务不限制购买。
   locked['塔图站/全合成基础油'] = false
   for (const p of [createTradeProfile(), beginner, regular, graduate]) {
-    assert.equal(p.allUnlocked, p === graduate)
+    const allUnlocked = p === regular || p === graduate
+    assert.equal(p.allUnlocked, allUnlocked)
     assert.deepEqual(p.unlocked, {})
     for (const city of tradeCities) {
       if (city === '武林源') continue
       for (const name of tradeGoods[city]) {
         const key = city + '/' + name
-        assert.equal(isTradeGoodUnlocked(p, key), p === graduate || !Object.hasOwn(locked, key), key)
+        assert.equal(isTradeGoodUnlocked(p, key), allUnlocked || !Object.hasOwn(locked, key), key)
       }
     }
   }
@@ -141,8 +164,8 @@ test('武林源货物随声望解锁，龙井任务单独配置，全开不能�
   for (const p of [createTradeProfile(), beginner, regular, graduate]) {
     assert.ok(!p.excluded.includes('武林源'))
     for (const name of ['笋干', '羽纸扇', '西湖醋鱼', '西湖藕粉', '叫化童鸡', '杭白菊']) assert.ok(available(p, name))
-    assert.equal(available(p, '龙井茶'), p === graduate)
-    assert.equal(available(p, '明前龙井'), p === graduate)
+    assert.equal(available(p, '龙井茶'), p === regular || p === graduate)
+    assert.equal(available(p, '明前龙井'), p === regular || p === graduate)
   }
   for (const [name, level] of Object.entries({ 临安山核桃: 2, 武林丝绸: 4, 龙井茶: 7, 家用机器人: 10 })) {
     assert.equal(available({ ...graduate, prestige: { 武林源: level - 1 } }, name), false)
@@ -211,7 +234,7 @@ test('三份预设都能通过 QQ 指令无损回读，按基础报价只从已�
       }
     }
     if (profile === beginner) {
-      assert.deepEqual([routes[0].from, routes[0].to].sort(), ['七号自由港', '曼德矿场'])
+      assert.deepEqual([routes[0].from, routes[0].to].sort(), ['七号自由港', '淘金乐园'])
       assert.ok(routes[0].go.combinations.concat(routes[0].back.combinations).some(item => item.name === '电子配件'))
     }
   }

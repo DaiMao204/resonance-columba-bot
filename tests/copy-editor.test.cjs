@@ -388,6 +388,11 @@ test('浏览器的帮助页、档案摘要和详情各用一个编辑框，切�
     return issues
   })
   assert.deepEqual(issues,[])
+  await page.click('.entry[data-name="我的行情"]')
+  await choose('抬砍方式',byTitle('往返不同'))
+  assert.equal(await preview(), '去程满抬砍 回程砍1抬满')
+  await choose('抬砍方式',byTitle('往返相同'))
+  assert.equal(await preview(), '每程砍3抬4')
   for (const name of ['交子','修武','当前行情']) {
     await page.click('.entry[data-name="' + name + '"]')
     const scene = name === '当前行情' ? '跨币行情' : '首选路线'

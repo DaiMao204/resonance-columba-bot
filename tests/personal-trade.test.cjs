@@ -15,7 +15,20 @@ const source = buildSync({
 }).outputFiles[0].text
 const bundle = { exports: {} }
 new Function('require', 'module', 'exports', source)(require, bundle, bundle.exports)
-const { products_default, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial, tradePresets, encodeTradeCode, createTradeProfile } = bundle.exports
+const { products_default, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial, tradePresets, encodeTradeCode, createTradeProfile, marketHaggle } = bundle.exports
+
+test('议价简写分别处理去回程、单项、两项和不议价，8 次写满', () => {
+  const leg = (buyAttempts, sellAttempts) => ({ buyAttempts, sellAttempts })
+  const label = (go, back = go) => marketHaggle({ go: leg(...go), back: leg(...back) })
+  assert.equal(label([8, 8], [1, 8]), '去程满抬砍 回程砍1抬满')
+  assert.equal(label([3, 4], [8, 7]), '去程砍3抬4 回程砍满抬7')
+  assert.equal(label([8, 0], [0, 8]), '去程砍满 回程抬满')
+  assert.equal(label([0, 4], [3, 0]), '去程抬4 回程砍3')
+  assert.equal(label([0, 0], [7, 7]), '去程不抬砍 回程砍7抬7')
+  assert.equal(label([8, 8]), '满抬砍')
+  assert.equal(label([3, 4]), '每程砍3抬4')
+  assert.equal(label([0, 0]), '不抬砍')
+})
 
 const pricesOf = obj => Object.fromEntries(Object.entries(obj || {}).filter(([, n]) => n > 0).map(([city, price]) => [city, { price }]))
 const baseline = Object.fromEntries(products_default.map(p => [p.name, { buy: pricesOf(p.buyPrices), sell: pricesOf(p.sellPrices) }]))
@@ -152,10 +165,10 @@ test('武林源任务及交子投资随 QQ 档案和预填链接保存，覆盖�
   assert.deepEqual(JSON.parse((await rows())[0].settings).wulinyuan, profile.wulinyuan)
 })
 
-test('QQ 建档默认 225 仓、往返最多 6 本，手动改过后按玩家设置保留', async t => {
+test('QQ 建档默认 300 仓、往返最多 6 本，手动改过后按玩家设置保留', async t => {
   const { send } = await setup(t)
   await send('跑商设置 全城0')
-  assert.match(await send('跑商档案'), /225仓 · 往返最多6书/)
+  assert.match(await send('跑商档案'), /300仓 · 往返最多6书/)
   await send('跑商设置 3书')
   await send('跑商设置 仓900')
   assert.match(await send('跑商档案'), /往返最多3书/)
@@ -164,13 +177,31 @@ test('QQ 建档默认 225 仓、往返最多 6 本，手动改过后按玩家设
 test('新手预设从网页导入后，QQ 行情、局部修改和配置链接保留小数与投资门槛', async t => {
   const { send, rows } = await setup(t)
   const code = encodeTradeCode(tradePresets.beginner)
-  assert.match(await send('跑商导入 ' + code), /尚未保存[\s\S]*225仓/)
+  assert.match(await send('跑商导入 ' + code), /尚未保存[\s\S]*300仓 · 往返最多3书/)
   assert.deepEqual(await rows(), [])
-  assert.match(await send('跑商导入 确认'), /已导入[\s\S]*225仓/)
-  assert.match(await send('我的详细行情'), /贸易1级 目标砍20%抬20% 声望0 零共振 225货仓/)
+  assert.match(await send('跑商导入 确认'), /已导入[\s\S]*300仓/)
+  assert.match(await send('跑商档案'), /300仓 · 往返最多3书/)
+  assert.match(await send('我的详细行情'), /贸易1级 目标砍20%抬20% 声望0 零共振 300货仓/)
   assert.ok((await send('跑商配置')).split('\n')[1].endsWith('#profile=' + code))
   assert.match(await send('跑商设置 仓350 抬2.5'), /已保存/)
   assert.deepEqual(JSON.parse((await rows())[0].settings), { ...tradePresets.beginner, maxLot: 350, raisePercent: 2.5 })
+})
+
+test('玩了一段时间预设导入 QQ 后默认全开，单独关闭的商品在回读时仍未解锁', async t => {
+  const { send, rows } = await setup(t)
+  const profile = { ...tradePresets.regular, unlocked: { '七号自由港/桦石发财树': false } }
+  await importProfile(send, profile)
+  const saved = JSON.parse((await rows())[0].settings)
+  assert.equal(saved.allUnlocked, true)
+  assert.equal(saved.tradeLevel, 50)
+  assert.equal(saved.redTea, true)
+  assert.equal(saved.roles.波克士, 4)
+  assert.equal(saved.roles.苍叶, 5)
+  assert.match(await send('我的详细行情'), /贸易50级/)
+  const list = await send('跑商商品 7港')
+  assert.match(list, /石墨烯 · 已解锁/)
+  assert.match(list, /桦石发财树 · 未解锁/)
+  assert.equal(await send('跑商导出'), '跑商导入 ' + encodeTradeCode(profile))
 })
 
 test('旧商品设置指令未注册，保存与配置页导入均按商品解锁状态重新试算一条路线', async t => {
@@ -253,7 +284,7 @@ test('个人行情按档案给出第一名和逐档排行，不显示货物', as
   assert.deepEqual(top.split('\n\n'), [
     '自身综合利润往返跑商行情第一名', lines[3], '具体排行请使用指令 我的详细行情 查看',
   ])
-  assert.match(lines[3], /^3书路线 综合参考利润 \d+ 1\+2 去程最多砍2次抬3次 回程最多砍2次抬5次 七号自由港 往返 岚心城$/)
+  assert.match(lines[3], /^3书路线 综合参考利润 \d+ 1\+2 去程砍2抬3 回程砍2抬5 七号自由港 往返 岚心城$/)
   for (const message of [top, detailed]) {
     assert.doesNotMatch(message, /商品|解锁|桦石发财树|跑商[123]|×|备选|个人预估|综合指数|配置帮助|加购/)
   }
@@ -262,7 +293,8 @@ test('个人行情按档案给出第一名和逐档排行，不显示货物', as
   assert.equal(bob.length, 7)
   for (const group of [lines, bob]) {
     for (let i = 1; i < group.length; i++) {
-      const row = group[i].match(/^(\d+)书路线 综合参考利润 (\d+) (\d+)\+(\d+) (不抬砍|每程最多\S+|去程\S+ 回程\S+) \S+ 往返 \S+$/)
+      assert.doesNotMatch(group[i], /最多|次/)
+      const row = group[i].match(/^(\d+)书路线 综合参考利润 (\d+) (\d+)\+(\d+) (不抬砍|满抬砍|每程\S+|去程\S+ 回程\S+) \S+ 往返 \S+$/)
       assert.ok(row, group[i])
       assert.equal(Number(row[1]), i)
       assert.equal(Number(row[3]) + Number(row[4]), i)

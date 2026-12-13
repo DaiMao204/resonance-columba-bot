@@ -181,7 +181,7 @@ function replyKind(node, { owner, target, variant, title }) {
   if (title.endsWith('抬砍方式')) {
     const binding = ts.findAncestor(node, n => ts.isVariableDeclaration(n) || binary(n, ts.SyntaxKind.EqualsToken))
     const name = (binding?.name || binding?.left)?.getText() || ''
-    const mode = name.includes('NoReturn') ? '回程不抬砍' : '全抬砍'
+    const mode = name.includes('NoReturn') ? '回程不抬砍' : '满抬砍'
     return name.startsWith('low_') && ts.isVariableDeclaration(binding) ? mode + '兜底' : mode
   }
   if (owner === 'getSpecialCurrencyOutputTitle' || owner === 'getSpecialCurrencyDetailCommandHint' ||

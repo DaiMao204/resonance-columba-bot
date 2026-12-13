@@ -120,7 +120,7 @@ export var BotConfig:PlayerConfig = {
     家用机器人: false,
   },
   events: {
-    "红茶战争": { activated: false }
+    "红茶战争": { activated: true }
   }
 }
 
@@ -222,7 +222,7 @@ export var BotConfigNoReturnBargain:PlayerConfig = {
     家用机器人: false,
   },
   events: {
-    "红茶战争": { activated: false }
+    "红茶战争": { activated: BotConfig.events.红茶战争.activated }
   }
 }
 

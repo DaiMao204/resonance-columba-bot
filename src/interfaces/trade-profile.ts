@@ -100,8 +100,8 @@ export interface TradeProfile {
 
 export function createTradeProfile(): TradeProfile {
   return {
-    // 国服 ConfigFactory 99900007 初始四节车厢，和「刚入坑」预设共用。
-    maxLot: 25 + 50 + 50 + 100, maxRestock: 6, defaultPrestige: 0, prestige: {},
+    // 新档案和「刚入坑」预设共用默认仓容。
+    maxLot: 300, maxRestock: 6, defaultPrestige: 0, prestige: {},
     maxRoles: false, roles: {}, allUnlocked: false, unlocked: {},
     buyLots: {}, investments: {}, excluded: [], globalBonus: 0,
     tradeLevel: 1, bargainPercent: 20, raisePercent: 20,

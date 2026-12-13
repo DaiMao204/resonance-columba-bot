@@ -462,8 +462,8 @@ function openCode(command = '') {
   code.value = command
   el('codeTitle').textContent = command ? 'QQ 跑商导入指令' : '导入已有档案'
   el('hint').textContent = command
-    ? '整条指令发到授权群后，群友能看到你的设置。仅跑商管理员可私聊导入。核对预览后，5 分钟内在原聊天回「跑商导入 确认」覆盖旧档。代改时两次都要先 @ 同一玩家。发「我的行情」查路线。'
-    : '发「跑商导出」后，粘贴回复的整条指令。也可粘贴完整配置链接或 R1. 开头的档案码。群内导出会公开设置。'
+    ? '把整条指令发到授权群，跑商管理员也可私聊导入。核对预览后，5 分钟内在原聊天回「跑商导入 确认」覆盖旧档。代改时两次都要先 @ 同一玩家。发「我的行情」查路线。'
+    : '发「跑商导出」后，粘贴回复的整条指令。也可粘贴完整配置链接或 R1. 开头的档案码。'
   el('status').textContent = command ? '共 ' + command.length + ' 个字符。' + (command.length > 1000 ? '如果 QQ 发不出去，可把部分城市声望、乘员共振留到导入后用指令补上。' : '') : ''
   el('act').textContent = command ? '复制指令' : '载入本页'
   dialog.showModal()

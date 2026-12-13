@@ -165,14 +165,24 @@ function marketDetails(p: TradeProfile, routes: string[]) {
 }
 
 export function marketHaggle(route: PersonalRoute) {
+  // 只缩写推荐次数。达到议价目标仍会提前停，失败也计入次数。
+  const full = 8
   const attempts = ({ buyAttempts, sellAttempts }: PersonalRoute['go']) => {
     if (!buyAttempts && !sellAttempts) return '不抬砍'
-    if (!sellAttempts) return '最多砍' + buyAttempts + '次'
-    if (!buyAttempts) return '最多抬' + sellAttempts + '次'
-    return '最多砍' + buyAttempts + '次抬' + sellAttempts + '次'
+    const buyFull = buyAttempts === full, sellFull = sellAttempts === full
+    if (buyFull && sellFull) return '满抬砍'
+    if (!sellAttempts) return buyFull ? '砍满' : '砍' + buyAttempts
+    if (!buyAttempts) return sellFull ? '抬满' : '抬' + sellAttempts
+    if (buyFull) return '砍满抬' + sellAttempts
+    if (sellFull) return '砍' + buyAttempts + '抬满'
+    return '砍' + buyAttempts + '抬' + sellAttempts
   }
   const go = attempts(route.go), back = attempts(route.back)
-  if (go === back) return !route.go.buyAttempts && !route.go.sellAttempts ? go : '每程' + go
+  if (go === back) {
+    const { buyAttempts, sellAttempts } = route.go
+    if (buyAttempts === sellAttempts && (buyAttempts === 0 || buyAttempts === full)) return go
+    return '每程' + go
+  }
   return '去程' + go + ' 回程' + back
 }
 

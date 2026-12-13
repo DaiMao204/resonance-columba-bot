@@ -130,16 +130,16 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
     </div>
     <div role="status">
       <p data-for="">选一档填入表单，再按自己的账号调整。机器人里的档案不会变。</p>
-      <p data-for="beginner" hidden>主线 1-10 后，先跑修格里城、七号自由港和曼德矿场。贸易 1 级，声望 0 级，乘员全0振，往返最多用 3 本书，只买常驻商品。</p>
-      <p data-for="regular" hidden>贸易 40 级，声望 10 级，往返最多用 6 本书。先按常驻商品计算，再按自己的账号补上乘员共振、商品解锁和投资。</p>
-      <p data-for="graduate" hidden>贸易 80 级，满声望、满共振，站点和商品全开，往返最多用 6 本书。未计入投资加成。</p>
+      <p data-for="beginner" hidden>贸易 1 级，声望 0 级，乘员全0振，往返最多用 3 本书。只买常驻商品，暂不去阿妮塔发射中心和阿妮塔战备工厂。</p>
+      <p data-for="regular" hidden>贸易 50 级，声望 10 级，往返最多用 6 本书。波克士和所有三星、四星乘员满振，五星乘员 0 振。默认开启「红茶战争」，所有商品都已解锁，个别商品可以单独改成「未解锁」。</p>
+      <p data-for="graduate" hidden>贸易 80 级，满声望、满共振，站点和商品全开，往返最多用 6 本书。默认开启「红茶战争」，未计入投资加成。</p>
     </div>
     <p>三个预设都勾选了武林源，活动开放时会一起算跨币路线。不想跑的话，在「城市声望与可去站点」里取消勾选就行。</p>
   </section>
   <section>
     <div class="row"><h2>导入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
     <p>方案一 使用MaaResonance扫描过账号数据后，可在config/accounts找到账号对应JSON，导入读取即可。</p>
-    <p>方案二 向波克士发送「跑商导出」，把回复的整条指令粘贴进来。群内导出会公开设置。</p>
+    <p>方案二 向波克士发送「跑商导出」，把回复的整条指令粘贴进来。</p>
     <p>方案三 在科伦巴商会填过设置的，可以用同步 ID 或本地配置导入。</p>
     <div class="row import-actions">
       <input type="file" accept=".json,application/json" id="file" hidden>
@@ -244,13 +244,11 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
   <div id="fromId">
     <p>在科伦巴「个性化设置」底部找到「数据同步」，点「复制ID」。刚改过设置的话，记得先在那边上传。</p>
     <label>科伦巴同步 ID<input id="columbaId" placeholder="粘贴 21 位同步 ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-    <p>本站会用这个 ID 向科伦巴下载设置，仅读取这一次。ID 不会写进 QQ 指令，请勿发到群里。</p>
   </div>
   <div id="fromLocal" hidden>
     <p id="offlineNote" hidden>离线版可粘贴配置。用同步 ID 下载，请打开机器人发的网页。</p>
     <p>在保存过设置的电脑浏览器中打开科伦巴路线页，按 F12，依次选「应用」→「本地存储」→ 科伦巴网址，复制 <code>playerConfig</code> 的值。</p>
     <label>本地配置<textarea id="columbaLocal" rows="4" placeholder="粘贴完整的 JSON" maxlength="262144" autocomplete="off" spellcheck="false"></textarea></label>
-    <p>只在本页读取。原文可能带有同步 ID，请勿发到群里。</p>
   </div>
   <p role="status" id="columbaStatus"></p>
   <div class="row">

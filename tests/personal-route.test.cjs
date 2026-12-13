@@ -352,7 +352,7 @@ test('波克士任意已开档每段减一，满共振显式零覆盖，返回�
 
 test('同一档案的装车、税后利润与公共算法一致，个人查询不依赖或改写公共计算状态', () => {
   const p = { ...createTradeProfile(), maxRoles: true, allUnlocked: true, defaultPrestige: 20, maxLot: 1136,
-    maxRestock: 2, roles: { 波克士: 0 }, bargainPercent: 0, raisePercent: 0 }
+    maxRestock: 2, roles: { 波克士: 0 }, bargainPercent: 0, raisePercent: 0, redTea: BotConfig.events.红茶战争.activated }
   const baseline = JSON.stringify(BotConfig)
   setPublicData(true)
   const publicLegs = disabled => calculateOneGraphBuyCombinations(market, BotConfig.maxLot,

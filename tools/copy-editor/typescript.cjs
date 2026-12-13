@@ -287,8 +287,11 @@ function replyTitle({ fn, guards, caught, binding }, title) {
   }
   if (fn === 'marketHaggle') {
     if (has('!buyAttempts&&!sellAttempts')) return '不抬砍'
-    if (has('!sellAttempts')) return '仅砍价'
-    if (has('!buyAttempts')) return '仅抬价'
+    if (has('buyFull&&sellFull')) return '抬砍均满'
+    if (has('!sellAttempts')) return has('buyFull') ? '仅砍价 · 砍满' : '仅砍价'
+    if (has('!buyAttempts')) return has('sellFull') ? '仅抬价 · 抬满' : '仅抬价'
+    if (has('buyFull')) return '砍满，按次数抬价'
+    if (has('sellFull')) return '按次数砍价，抬满'
     if (binding === 'attempts') return '抬价和砍价'
     return has('go===back') ? '往返相同' : '往返不同'
   }

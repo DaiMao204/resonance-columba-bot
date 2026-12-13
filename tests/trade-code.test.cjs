@@ -27,7 +27,8 @@ const { createTradeProfile: fresh, tradeMasters, tradeCities, tradeRoles, tradeG
 const { encodeTradeCode: encode, decodeTradeCode: decode, validateTradeProfile: validate, splitTradeLink, tradeProfileLink } = codec(profile)
 const goods = tradeCities.flatMap(city => tradeGoods[city].map(name => city + '/' + name))
 const legacyR1 = 'R1.4QAGAAAUFBQUAAAAAAAAAAAAAAAAAAJFWZc'
-const defaultsR1 = 'R1.4QAGAAAUFAEAQAAAAAAAAAAAAAAAAI1PrUc'
+const previousR1 = 'R1.4QAGAAAUFAEAQAAAAAAAAAAAAAAAAI1PrUc'
+const defaultsR1 = 'R1.LAEGAAAUFAEAQAAAAAAAAAAAAAAAAPvlKjk'
 const table = (keys, value) => Object.fromEntries(keys.map((key, i) => [key, value(i)]))
 function fullProfile() {
   return {
@@ -40,13 +41,13 @@ function fullProfile() {
   }
 }
 
-test('新档案默认 225 仓、声望 0 级、往返最多 6 本，旧 R1 保留原值', () => {
+test('新档案默认 300 仓、声望 0 级、往返最多 6 本，旧 R1 保留原值', () => {
   const p = fresh()
-  assert.equal(p.maxLot, 225)
+  assert.equal(p.maxLot, 300)
   assert.equal(p.maxRestock, 6)
   assert.equal(p.defaultPrestige, 0)
   assert.equal(p.tradeLevel, 1)
-  assert.deepEqual(decode(legacyR1), p)
+  for (const code of [legacyR1, previousR1]) assert.deepEqual(decode(code), { ...p, maxLot: 225 })
   assert.deepEqual(decode('R1.WAIDCgAUFBQUAAAAAAAAAAAAAAAAAMozrbs'), { ...p, maxLot: 600, maxRestock: 3, defaultPrestige: 10 })
   assert.deepEqual(decode('R1.WAIGCgAUFBQUAAAAAAAAAAAAAAAAAGu_L-E'), { ...p, maxLot: 600, defaultPrestige: 10 })
   assert.deepEqual(decode('R1.WAIGAAAUFBQUAAAAAAAAAAAAAAAAAFlLGik'), { ...p, maxLot: 600 })
@@ -65,10 +66,10 @@ test('旧数据库和链接迁移为贸易 1 级，去掉两项疲劳，仅对�
   const url = 'https://example.invalid/cn/trade-profile.html#profile=R1.4QAGAAAUYwoUgIEAAAAAAAAAAAAAAAA2V2sY'
   const migrated = validate(old)
   assert.deepEqual(migrated, fresh())
-  assert.deepEqual(decode(splitTradeLink(url).code), migrated)
+  assert.deepEqual(decode(splitTradeLink(url).code), { ...migrated, maxLot: 225 })
   assert.equal(encode(migrated), defaultsR1)
-  assert.deepEqual(decode('R1.4QAGAAADAggIgBEAAAAAAAAAAAAAAAC0eZF4'), { ...fresh(), bargainPercent: 3.1, raisePercent: 2.1 })
-  assert.deepEqual(decode('R1.4QAGAABkAGQAAAAAAAAAAAAAAAAAAEKebcY'), { ...fresh(), raisePercent: 0 })
+  assert.deepEqual(decode('R1.4QAGAAADAggIgBEAAAAAAAAAAAAAAAC0eZF4'), { ...fresh(), maxLot: 225, bargainPercent: 3.1, raisePercent: 2.1 })
+  assert.deepEqual(decode('R1.4QAGAABkAGQAAAAAAAAAAAAAAAAAAEKebcY'), { ...fresh(), maxLot: 225, raisePercent: 0 })
   assert.deepEqual(validate({ ...old, bargainPercent: 12.3, raisePercent: 0 }), { ...fresh(), bargainPercent: 12.3, raisePercent: 0 })
   for (const bad of [
     base, { ...base, bargainFatigue: 8 }, { ...base, raiseFatigue: 8 }, { ...old, tradeLevel },

@@ -15,6 +15,18 @@ const files = [
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const rows = files.map(file => scanTs(file, source(file)))
 
+test('抬砍简写可按情况单独编辑，只有指定次数时才展示次数变量', () => {
+  const entries = rows[0].filter(row => row.fn === 'marketHaggle')
+  assert.equal(new Set(entries.map(row => row.title)).size, entries.length)
+  const lookup = title => entries.find(row => row.title === title)?.text
+  assert.equal(lookup('抬砍均满'), '满抬砍')
+  assert.equal(lookup('按次数砍价，抬满'), '砍{砍价次数}抬满')
+  assert.equal(lookup('砍满，按次数抬价'), '砍满抬{抬价次数}')
+  assert.equal(lookup('抬价和砍价'), '砍{砍价次数}抬{抬价次数}')
+  assert.equal(lookup('仅砍价'), '砍{砍价次数}')
+  assert.equal(lookup('仅抬价'), '抬{抬价次数}')
+})
+
 test('TypeScript copy covers the six help topics, account errors, permissions and runtime replies', () => {
   const [replies, permissions, help, commands, code, form, maa] = rows
   for (let i = 1; i <= 6; i++) assert.ok(help.some(row => row.title.startsWith('第' + i + '页')))

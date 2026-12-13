@@ -211,7 +211,7 @@ function makeHarness(responses = [], overrides = {}, baseDir) {
 test('国服首选、各书数排行、极简回复和通知都使用毕业档的议价次数和得分', async () => {
   const harness = makeHarness([snapshot(INITIAL_TIME / 1000 - 1)], { ShortTeamList: ['short'] });
   await harness.start();
-  const best = '6书路线 综合参考利润 2247 6+0 去程最多砍8次抬8次 回程不抬砍 修格里城 往返 七号自由港';
+  const best = '6书路线 综合参考利润 2613 6+0 去程满抬砍 回程不抬砍 修格里城 往返 七号自由港';
   const current = await harness.command('当前行情');
   assert.equal(current, '<quote/>综合利润往返跑商行情第一名\n\n' + best + '\n\n具体排行请使用指令 详细行情 查看');
   assert.equal(await harness.command('當前行情'), current);
@@ -220,10 +220,10 @@ test('国服首选、各书数排行、极简回复和通知都使用毕业档�
   assert.equal(await harness.command('詳細行情'), detail);
   assert.equal(detail.split('\n')[0], '<quote/>综合利润往返跑商行情 贸易80级 目标砍20%抬20% 满声望 满共振 1136货仓');
   assert.equal(detail.split('\n').at(-1), best);
-  assert.deepEqual([...detail.matchAll(/综合参考利润 (\d+)/g)].map(m => Number(m[1])), [1574, 1815, 1980, 2096, 2181, 2247]);
+  assert.deepEqual([...detail.matchAll(/综合参考利润 (\d+)/g)].map(m => Number(m[1])), [1834, 2106, 2300, 2435, 2535, 2613]);
   assert.equal(await harness.command('无海行情'), detail.replace('<quote/>', '<quote/>无海角城版本'));
-  assert.ok(harness.notices.some(([, , text]) => text.includes('当前行情达到大行情 综合利润2247')));
-  assert.ok(harness.notices.some(([, , text]) => text.includes('非海角城大行情 综合利润2247')));
+  assert.ok(harness.notices.some(([, , text]) => text.includes('当前行情达到大行情 综合利润2613')));
+  assert.ok(harness.notices.some(([, , text]) => text.includes('非海角城大行情 综合利润2613')));
 });
 
 function wulinyuanControl(t, config) {
@@ -245,7 +245,8 @@ test('只有指定 QQ 管理员能在群聊和私聊切换武林源，切换即�
   const next = wulinyuanSnapshot(ti + 600);
   next.server_trade.杭白菊.buy.武林源.price = 260;
   const start = wulinyuanControl(t, {
-    JiaoziMarketOpen: true, SmallPrice: 2500, BigPrice: 3000, LowSmallPrice: 2500, LowBigPrice: 3000,
+    // 红茶战争开启后，普通往返指数为 2613，跨币往返仍高于 3000。
+    JiaoziMarketOpen: true, SmallPrice: 2800, BigPrice: 3000, LowSmallPrice: 2800, LowBigPrice: 3000,
   });
   const h = await start(wulinyuanSnapshot(ti), next);
   for (const command of ['状态', '开启', '关闭', '自动']) {

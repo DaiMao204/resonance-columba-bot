@@ -54,16 +54,18 @@ jobs:
         run: |
           export TRADE_EDITOR_BROWSER="$(command -v google-chrome)"
           "$TRADE_EDITOR_BROWSER" --version
-          if ! npm test | tee "$RUNNER_TEMP/tests.tap"; then
-            node <<'JS'
-            const log = require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/tests.tap', 'utf8')
-            for (const failure of log.matchAll(/^not ok .*(?:\n[ \t]+.*)*/gm)) {
-              const message = failure[0].slice(0, 1800).replaceAll('%', '%25').replaceAll('\n', '%0A')
-              console.log('::error::' + message)
-            }
-            JS
-            exit 1
-          fi
+          npm test | tee "$RUNNER_TEMP/tests.tap"
+      - name: 标出未通过的测试
+        if: failure()
+        run: |
+          test -f "$RUNNER_TEMP/tests.tap" || exit 0
+          node <<'JS'
+          const log = require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/tests.tap', 'utf8')
+          for (const failure of log.matchAll(/^not ok .*(?:\n[ \t]+.*)*/gm)) {
+            const message = failure[0].slice(0, 1800).replaceAll('%', '%25').replaceAll('\n', '%0A')
+            console.log('::error::' + message)
+          }
+          JS
       - name: 打包并核对内容
         id: pack
         run: node .github/scripts/release.cjs pack

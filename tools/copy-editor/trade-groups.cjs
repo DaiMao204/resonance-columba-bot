@@ -7,12 +7,16 @@ const access = '跑商权限'
 const admin = [access, '跑商授权', '跑商撤销', '跑商名单']
 const wulinyuan = ['武林源状态', '武林源开启', '武林源关闭', '武林源自动']
 const personal = ['我的行情', '我的详细行情']
+const mixedCurrent = ['我的交子', '我的修武']
+const mixedDetailed = ['我的详细交子', '我的详细修武']
+const mixed = [...mixedCurrent, ...mixedDetailed]
+const queries = [...personal, ...mixed]
 const current = ['当前行情', '我的行情']
 const detailed = ['详细行情', '我的详细行情', '无海行情']
 const lists = ['跑商商品', '跑商乘员']
 const edits = ['跑商设置', '跑商共振', '跑商排除']
 const saved = [...edits, '跑商导入']
-const requiresFile = ['跑商档案', '跑商导出', ...personal]
+const requiresFile = ['跑商档案', '跑商导出', ...queries]
 const readsFile = [...requiresFile, ...lists, ...edits]
 const profile = [...readsFile, '跑商导入', '跑商重置']
 const all = [setup, help, ...profile]
@@ -89,21 +93,33 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
     case 'savedEstimate': return group(saved, '试算失败', 37)
     case 'formatEstimate':
     case 'routeLine': return group(saved, '保存后试算', fn === 'formatEstimate' && !binding ? 35 : 36)
-    case 'query': return group(starts('q.from===wulinyuan') ? personal : [...saved, ...personal], '没有可用路线', 70)
+    case 'query': {
+      const names = starts("q.mixed?.name==='修武'") ? ['我的修武', '我的详细修武']
+        : starts('q.from===wulinyuan') ? queries : [...saved, ...personal]
+      return group(names, '没有可用路线', 70)
+    }
     case 'registerPersonalTrade':
     case 'tradeDenial': return denied(all)
 
     // 国服公共榜与个人榜共用行程，Steam 只共用普通路线的文本格式。
     case 'formatRoundTripLine':
       return group(has('short') ? current : [...current, ...detailed, 'steam行情'], '路线格式', 30)
+    case 'formatMixedLine':
+      return [...group(['交子', '修武', ...mixed], '路线明细', 20), ...group(['当前行情', '详细行情'], '跨币行情', 40)]
+    case 'formatMixedPlan':
+      if (has('!best')) return group(mixed, '没有可用路线', 70)
+      if (binding === 'priority') return group(mixed, '排序方式', 30)
+      if (binding === 'mixedTitle') return group(mixedDetailed, '详细行情正文', 11)
+      return group(mixedCurrent, '首选路线', has("mode==='short'") ? 11 : 10)
     case 'marketDetails': {
+      if (has('mixedTitle')) return group(mixedDetailed, '详细行情正文')
       if (!binding) return group(detailed, '详细行情正文')
       // 公共行情的毕业档只会显示满声望、满共振和已启用的议价目标。
       const shared = has('prestige.has(20)') || has('levels.every(r=>r.full)') || has('!(!p.bargainPercent&&!p.raisePercent)')
-      return group(shared ? detailed : '我的详细行情', '详细行情正文', 40)
+      return group([...(shared ? detailed : ['我的详细行情']), ...mixedDetailed], '详细行情正文', 40)
     }
-    case 'marketHaggle': return group([...current, ...detailed, ...saved, '交子', '修武'], '抬砍方式', 70)
-    case 'shortDetailDenial': return group(['详细行情', '我的详细行情'], '极简群提示', 40)
+    case 'marketHaggle': return group([...current, ...detailed, ...saved, '交子', '修武', ...mixed], '抬砍方式', 70)
+    case 'shortDetailDenial': return group(['详细行情', '我的详细行情', ...mixedDetailed], '极简群提示', 40)
     case 'formatPlan':
       if (binding === 'line') return group([...current, ...detailed], '跨币利润', 35)
       if (binding === 'prefix') {
@@ -113,22 +129,30 @@ function tradeGroups({ fn, guards = [], binding, caught, page, topic, section })
 
     // 跑商权限可直接分发到授权、撤销和名单，查询和群列表只能从总入口进入。
     case 'instructions': return group(access, '权限用法', has('direct') ? 11 : 10)
-    case 'listGrants':
-      return group(has('!(group)') ? access : [access, '跑商名单'], '名单与翻页', has('ids.length>pageSize') ? 20 : 21)
+    case 'listGrants': {
+      const groupsOnly = has('!(group)') || has('!ids.length&&!group')
+      return group(groupsOnly ? access : [access, '跑商名单'], '名单与翻页', has('ids.length>pageSize') ? 20 : 21)
+    }
+    case 'setGroupAccess':
+      if (action('查询')) return group(access, '全群查询', 15)
+      if (action('授权')) return group([access, '跑商授权'], '全群授权', 15)
+      return group([access, '跑商撤销'], '全群撤销', has('!enabled') ? 16 : 15)
     case 'registerTradeAccess':
       if (action('查询')) return group(access, '查询结果', 20)
       if (action('授权')) return group([access, '跑商授权'], '授权结果')
-      if (has('exists') || has('!(exists)')) return group([access, '跑商撤销'], '撤销结果')
+      if (!caught && (!guards.length || has('blocked') || has('all') || has('!(individual)'))) {
+        return group([access, '跑商撤销'], '撤销结果')
+      }
       if (guards.some(test => test.includes("action==='名单'"))) return errors([access, '跑商名单'])
       if (action('群列表')) return group(access, '群列表', 40)
       if (starts('parts.length!==1') || has('uid===TRADE_OWNER_QQ')) return errors([access, '跑商授权', '跑商撤销'])
       if (has('!parts') || starts("action!=='群列表'")) return errors(admin)
       return denied(admin)
 
-    case 'tokens': return errors([...edits, ...personal, ...lists])
+    case 'tokens': return errors([...edits, ...queries, ...lists])
     case 'station': return errors([...personal, ...lists, '跑商排除', '跑商设置'])
-    case 'numberIn': return errors([...personal, '跑商设置', '跑商共振'])
-    case 'parseTradeQuery': return errors(personal)
+    case 'numberIn': return errors([...queries, '跑商设置', '跑商共振'])
+    case 'parseTradeQuery': return errors(has('mixed') ? mixed : has('result.from') ? personal : queries)
     case 'parseTradeEdit': return errors(edits)
     case 'roleName': return errors(['跑商设置', '跑商共振'])
     case 'editSetting': return errors(has('rolesOnly') ? '跑商共振' : '跑商设置')

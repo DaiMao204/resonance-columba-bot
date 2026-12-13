@@ -1,10 +1,11 @@
 import { h, type Context, type Session } from 'koishi'
 import type { GetPricesProducts } from './interfaces/get-prices'
 import { createTradeProfile, tradeInvestment, tradeMasters, tradeRoleTier, tradeRoleTiers, visibleRoleLevels, wulinyuan, wulinyuanUpgrades, type TradeProfile } from './interfaces/trade-profile'
-import { formatTradeList, parseTradeEdit, parseTradeQuery } from './utils/trade-commands'
-import { tradeHelp, tradeHelpFor } from './utils/trade-help'
+import { formatTradeList, parseTradeEdit, parseTradeQuery, type TradeQuery } from './utils/trade-commands'
+import { personalMixedCommands, tradeHelp, tradeHelpFor } from './utils/trade-help'
 import { encodeTradeCode, decodeTradeCode, splitTradeLink, tradeProfileLink, validateTradeProfile } from './utils/trade-code'
-import { planPersonalRoutes, type PersonalRoute } from './utils/personal-route'
+import { planPersonalMixedPairs, planPersonalRoutes, type PersonalRoute } from './utils/personal-route'
+import { rankMixedRoutes, xiuwuCityName, type MixedPair, type MixedRoute } from './utils/mixed-route'
 import { formatRoundTripLine } from './utils/route-page-utils'
 import { accessCommands, extendTradeAccess, isTradeOwner, registerTradeAccess, TRADE_OWNER_QQ, tradeDenial, tradeGroup } from './trade-access'
 import { normalizeTradeTarget, tradeTarget } from './utils/trade-target'
@@ -31,10 +32,11 @@ interface Market {
   short: (session: Session) => boolean
 }
 
-type Query = ReturnType<typeof parseTradeQuery>
+type MarketMode = 'current' | 'detail' | 'short'
 type Pending = {
   channel: string
   groupId?: string
+  actor: string
   expires: number
   settings?: string
 } & (
@@ -46,7 +48,7 @@ export const DEFAULT_TRADE_PROFILE_URL = 'https://www.rsnswiki-deck-builder.com/
 const edits = ['跑商设置', '跑商共振', '跑商排除']
 const helpCommands = ['跑商配置帮助', '跑商帮助', '跑商档案帮助', '跑商help']
 const commands = [
-  '我的行情', '我的详细行情', '跑商档案', ...helpCommands, '跑商导入', '跑商导出', '跑商重置',
+  '我的行情', '我的详细行情', ...personalMixedCommands, '跑商档案', ...helpCommands, '跑商导入', '跑商导出', '跑商重置',
   '跑商商品', '跑商乘员', '跑商配置', ...edits,
 ]
 const profileCommands = commands.filter(name => !helpCommands.includes(name))
@@ -150,7 +152,7 @@ function formatEstimate(best: PersonalRoute, profile: TradeProfile) {
     '\n利润 ' + money + ' · 疲劳 ' + Math.round(best.fatigue * 10) / 10 + ' · 综合指数 ' + best.score
 }
 
-function marketDetails(p: TradeProfile, routes: string[]) {
+function marketDetails(p: TradeProfile, routes: string[], mixedTitle?: string) {
   const prestige = new Set(tradeMasters.map(city => p.prestige[city] ?? p.defaultPrestige))
   const levels = Object.entries(tradeRoleTiers).map(([name, tiers]) => {
     const level = tradeRoleTier(name, p.roles[name] ?? (p.maxRoles ? 5 : 0))
@@ -161,6 +163,7 @@ function marketDetails(p: TradeProfile, routes: string[]) {
   const haggle = !p.bargainPercent && !p.raisePercent ? '不抬砍'
     : '贸易' + p.tradeLevel + '级 目标砍' + p.bargainPercent + '%抬' + p.raisePercent + '%'
   const routeList = routes.length ? '\n' + routes.join('\n') : ''
+  if (mixedTitle) return mixedTitle + ' ' + haggle + ' ' + cityLabel + ' ' + roleLabel + ' ' + p.maxLot + '货仓' + routeList
   return '综合利润往返跑商行情 ' + haggle + ' ' + cityLabel + ' ' + roleLabel + ' ' + p.maxLot + '货仓' + routeList
 }
 
@@ -190,9 +193,34 @@ export function shortDetailDenial() {
   return '为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126'
 }
 
+export function formatMixedLine(r: MixedRoute) {
+  const restock = r.go.restock + r.back.restock
+  return restock + '书路线 总和综合参考利润 ' + r.score + ' 交子综合参考利润 ' + r.mixed.jiaoziScore +
+    ' 铁盟币综合参考利润 ' + r.mixed.tiemengScore + ' ' + r.go.restock + '+' + r.back.restock + ' ' +
+    marketHaggle(r) + ' ' + r.from + ' 往返 ' + r.to
+}
+
+function formatMixedPlan(
+  pairs: MixedPair[], p: TradeProfile, mixed: TradeQuery['mixed'], mode: MarketMode, prefix: string, maxRestock?: number,
+) {
+  const { name, mode: digit } = mixed
+  const key = digit === '0' ? 'byRestock' : digit === '2' ? 'tiemeng' : 'jiaozi'
+  const { best, byRestock } = rankMixedRoutes(pairs, key, name === '修武' ? xiuwuCityName : undefined)
+  if (!best) return name + '行情暂无可用路线'
+  const priority = digit === '0' ? '总和优先' : digit === '2' ? '铁盟币优先' : '交子优先'
+  if (mode === 'detail') {
+    const mixedTitle = '自身' + name + '往返跑商行情——' + priority
+    return marketDetails(p, byRestock.filter(Boolean).map(formatMixedLine), mixedTitle)
+  }
+  const topLine = formatMixedLine(best)
+  if (mode === 'short') return '自身' + name + '往返跑商行情第一名——' + priority + '\n\n' + topLine
+  const detailCommand = prefix + '我的详细' + name + digit + (maxRestock === undefined ? '' : ' ' + maxRestock + '书')
+  return '自身' + name + '往返跑商行情第一名——' + priority + '\n\n' + topLine + '\n\n具体排行请使用指令 ' + detailCommand + ' 查看'
+}
+
 export function formatPlan(
   plan: ReturnType<typeof planPersonalRoutes>, p: TradeProfile,
-  mode: 'current' | 'detail' | 'short', audience: 'personal' | 'public' | 'noCape' = 'personal',
+  mode: MarketMode, audience: 'personal' | 'public' | 'noCape' = 'personal',
 ) {
   const best = plan.routes[0]
   if (!best) return ''
@@ -230,27 +258,34 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
   const queues = new Map<string, Promise<string>>()
   const accountKey = (platform: string, uid: string) => JSON.stringify([platform, uid])
   const taskKey = (account: string, actor: string) => JSON.stringify([account, actor])
-  // 授权变更和玩家指令走同一个队列，轮到指令执行时再查权限。
-  async function enqueue(account: string, run: () => Promise<string>) {
-    const action = (queues.get(account) ?? Promise.resolve('')).then(run, run)
-    queues.set(account, action)
-    try { return await action } finally { if (queues.get(account) === action) queues.delete(account) }
+  // 同一账号跨群改档、本群授权与玩家操作都按到达顺序执行。一次登记两个队列，避免互相等待。
+  async function enqueue(account: string, group: string | undefined, run: () => Promise<string>) {
+    const keys = group ? [account, 'group:' + group] : [account]
+    const action = Promise.allSettled(keys.map(key => queues.get(key))).then(run)
+    for (const key of keys) queues.set(key, action)
+    try { return await action } finally {
+      for (const key of keys) if (queues.get(key) === action) queues.delete(key)
+    }
   }
-  registerTradeAccess(ctx, () => database, (uid, run) => enqueue(accountKey('onebot', uid), run), (uid, group) => {
-    const key = taskKey(accountKey('onebot', uid), uid)
-    if (pending.get(key)?.groupId === group) pending.delete(key)
+  registerTradeAccess(ctx, () => database, (group, run) => enqueue('access', group, run), (group, lostAccess) => {
+    for (const [key, task] of pending) {
+      if (task.groupId === group && task.actor !== TRADE_OWNER_QQ && lostAccess(task.actor)) pending.delete(key)
+    }
   })
   // 一份成功的报价快照只对应一个缓存。只缓存结果，不缓存发信人或会话。
   let snapshot: GetPricesProducts
   let crossSnapshot: GetPricesProducts | undefined
   const cache = new Map<string, ReturnType<typeof planPersonalRoutes>>()
+  // 同一档案切换优先级、修武和详细榜时，共用所有跨币城市对的三套候选方案。
+  const mixedCache = new Map<string, MixedPair[]>()
 
   async function handle(session: Session, uid: string, command: string, args: string): Promise<string> {
     const db = database
     const denial = await tradeDenial(session, db)
     if (denial) return denial
     const short = market.short(session)
-    if (short && command === '我的详细行情') return shortDetailDenial()
+    const detail = command.startsWith('我的详细')
+    if (short && detail) return shortDetailDenial()
     const target = uid !== session.userId ? uid : undefined
     const prefix = target ? '@' + target + ' ' : ''
     // 共享的帮助、列表和报错里，示例指令独占一行或写在「」中。只改示例，保留原始档案码和行情。
@@ -296,25 +331,38 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     for (const [key, task] of pending) if (task.expires <= now) pending.delete(key)
     const previous = pending.get(account)
     const task = previous?.channel === channel && previous.settings === row?.settings ? previous : undefined
-    const context = { channel, groupId, expires: now + 300000, settings: row?.settings }
+    const context = { channel, groupId, actor: session.userId, expires: now + 300000, settings: row?.settings }
     async function save(p: TradeProfile) {
       const settings = JSON.stringify(validateTradeProfile(p))
       await db.upsert('resonance_trade_profile', [{ ...identity, settings }])
       invalidateDrafts()
     }
-    function query(p: TradeProfile, mode: 'current' | 'detail' | 'save', q: Query = {}) {
+    function query(p: TradeProfile, mode: 'current' | 'detail' | 'save', q: TradeQuery = {}) {
       const prices = market.prices()
       if (!prices || !Object.keys(prices).length) return market.output('')
       const crossPrices = market.crossPrices?.()
       if (prices !== snapshot || crossPrices !== crossSnapshot) {
         cache.clear()
+        mixedCache.clear()
         snapshot = prices
         crossSnapshot = crossPrices
       }
-      if (q.from === wulinyuan && p.excluded.includes(wulinyuan)) return '已排除武林源。发「跑商排除 恢复武林源」后再查。'
-      if (q.from === wulinyuan && !crossPrices) return market.output('武林源暂无可用报价。')
+      if (q.from === wulinyuan || q.mixed) {
+        if (p.excluded.includes(wulinyuan)) return examples('已排除武林源。发「跑商排除 恢复武林源」后再查。')
+        if (q.mixed?.name === '修武' && p.excluded.includes(xiuwuCityName)) return examples('已排除修格里城。发「跑商排除 恢复修格里城」后再查。')
+        if (!crossPrices) return market.output('武林源暂无可用报价。')
+      }
       const effective = { ...p, maxRestock: q.maxRestock ?? p.maxRestock }
       const key = JSON.stringify([effective, q.from])
+      if (q.mixed && mode !== 'save') {
+        let pairs = mixedCache.get(key)
+        if (!pairs) {
+          pairs = planPersonalMixedPairs(prices, effective, crossPrices)
+          if (mixedCache.size >= 16) mixedCache.delete(mixedCache.keys().next().value)
+          mixedCache.set(key, pairs)
+        }
+        return market.output(formatMixedPlan(pairs, effective, q.mixed, short ? 'short' : mode, prefix, q.maxRestock))
+      }
       let plan = cache.get(key)
       if (!plan) {
         plan = planPersonalRoutes(prices, effective, { from: q.from, crossPrices })
@@ -389,10 +437,10 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       if (args && args !== '确认') return '跑商导出无需参数。'
       return '跑商导入 ' + encodeTradeCode(p)
     }
-    let q: Query
-    try { q = parseTradeQuery(args) } catch (e) { return examples(e.message) }
+    let q: TradeQuery
+    try { q = parseTradeQuery(args, command) } catch (e) { return examples(e.message) }
     // 查行情只读当前已保存的档案，不中断正在确认的导入或重置。
-    const reply = query(p, command === '我的详细行情' ? 'detail' : 'current', q)
+    const reply = query(p, detail ? 'detail' : 'current', q)
     const id = session.event?.message?.id
     return !short && id ? h('quote', { id }) + reply : reply
   }
@@ -406,7 +454,7 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       const uid = parsed.uid ?? session.userId
       const account = accountKey(session.platform, uid)
       try {
-        return await enqueue(account, () => handle(session, uid, command, parsed.args))
+        return await enqueue(account, tradeGroup(session), () => handle(session, uid, command, parsed.args))
       } catch (err) {
         ctx.logger('resonance-trade').warn('个人行情操作失败 (%s)', err?.name ?? 'Error')
         if (uid !== session.userId) return '代操作异常，请核对玩家档案。'

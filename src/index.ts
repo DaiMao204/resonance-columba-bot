@@ -15,9 +15,9 @@ import { COLUMBA_PRODUCTS, PRODUCTS } from './data/products';
 import { updata_columba_data } from './data/get-data';
 import { cityItems_set } from './data/cicies';
 import { toSimplified } from './utils/chinese';
-import { filterWulinyuanQuotes, jiaoziDivisor, wulinyuanQuoteCycles, type MixedPair, type MixedRoute } from './utils/mixed-route';
+import { filterWulinyuanQuotes, jiaoziDivisor, rankMixedRoutes, wulinyuanQuoteCycles, xiuwuCityName, type MixedPair, type MixedRoute } from './utils/mixed-route';
 import { wulinyuan } from './data/trade-catalog';
-import { DEFAULT_TRADE_PROFILE_URL, formatPlan, marketHaggle, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial } from './personal-trade';
+import { DEFAULT_TRADE_PROFILE_URL, formatMixedLine, formatPlan, marketHaggle, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial } from './personal-trade';
 import { graduateProfile } from './data/graduate-profile';
 import { planPublicRoutes } from './utils/personal-route';
 import { TRADE_OWNER_QQ } from './trade-access';
@@ -228,7 +228,6 @@ const specialCurrencyMarkets: SpecialCurrencyMarketConfig[] = [
 const jiaoziMarketConfig = specialCurrencyMarkets[0];
 const wulinyuanCityName = jiaoziMarketConfig.cityName;
 const wulinyuanMaxRestock = jiaoziMarketConfig.maxRestock;
-const xiuwuCityName = "修格里城";
 const xiuwuCommandName = "修武";
 
 function removeProductsWithUnknownBuyCities(goodsData: GetPricesProducts, knownCities: string[], knownProductNames: Set<string>) {
@@ -321,28 +320,9 @@ function getMixedCurrencyMarketOutput(goodsData: GetPricesProducts, sortBy: Mixe
   return getWulinyuanRouteOutput(goodsData, sortBy === "jiaozi" ? "mixed-jiaozi-first" : "mixed-tiemeng-first");
 }
 
-function findBestWulinyuanPair(goodsData: GetPricesProducts, totalRestock: number, mode: MixedCurrencyMarketMode, candidateCities = cityList) {
+function getWulinyuanRanking(goodsData: GetPricesProducts, mode: MixedCurrencyMarketMode, from?: string) {
   const key = mode === "mixed-total-first" ? "byRestock" : mode === "mixed-jiaozi-first" ? "jiaozi" : "tiemeng";
-  let best: MixedRoute | undefined;
-  let primary = 0;
-  for (const pair of mixedBySnapshot.get(goodsData) ?? []) {
-    if (!candidateCities.includes(pair.from)) continue;
-    const route = pair[key][totalRestock];
-    if (!route) continue;
-    const share = key === "byRestock" ? 1 : route.mixed[key] / route.profit;
-    const score = route.efficiency * share;
-    if (!best || score > primary || (score === primary && route.efficiency > best.efficiency)) {
-      best = route;
-      primary = score;
-    }
-  }
-  if (!best) return;
-  return {
-    route: best, cityName: best.from, jiaoziRoute: best.go, tiemengRoute: best.back,
-    primary, secondary: best.efficiency,
-    jiaoziGeneralProfitIndex: best.mixed.jiaoziScore, tiemengGeneralProfitIndex: best.mixed.tiemengScore,
-    totalGeneralProfitIndex: best.score,
-  };
+  return rankMixedRoutes(mixedBySnapshot.get(goodsData) ?? [], key, from);
 }
 
 function getSpecialCurrencyOutputTitle(market: SpecialCurrencyMarketConfig, mode: MixedCurrencyMarketMode, firstOnly = false) {
@@ -383,31 +363,18 @@ function getXiuwuDetailCommandHint(mode: MixedCurrencyMarketMode) {
   return `具体排行请使用指令 详细行情 ${xiuwuCommandName}1 查看`;
 }
 
-function formatWulinyuanPairBargainLabel(pair: ReturnType<typeof findBestWulinyuanPair>) {
-  return marketHaggle(pair.route);
-}
-
-function getWulinyuanRouteOutput(goodsData: GetPricesProducts, mode: MixedCurrencyMarketMode, options: { candidateCities?: string[], titlePrefix?: string, shortTitle?: string, detailHint?: string, emptyText?: string } = {}) {
+function getWulinyuanRouteOutput(goodsData: GetPricesProducts, mode: MixedCurrencyMarketMode, options: { from?: string, titlePrefix?: string, shortTitle?: string, detailHint?: string, emptyText?: string } = {}) {
   if (!goodsData || Object.keys(goodsData).length === 0) {
     const emptyText = options.emptyText ?? "武林源行情暂无数据";
     return { output: emptyText, first: emptyText };
   }
-  const candidateCities = options.candidateCities ?? cityList;
-  const lines = [];
-  let best = null;
-  for (let restock = 0; restock <= wulinyuanMaxRestock; restock++) {
-    const pair = findBestWulinyuanPair(goodsData, restock, mode, candidateCities);
-    if (!pair) continue;
-    if (!best || pair.primary > best.primary || pair.primary === best.primary && pair.secondary > best.secondary) {
-      best = { primary: pair.primary, secondary: pair.secondary, lineIndex: lines.length };
-    }
-    lines.push(`${restock}书路线 总和综合参考利润 ${pair.totalGeneralProfitIndex} ${jiaoziMarketConfig.currencyName}综合参考利润 ${pair.jiaoziGeneralProfitIndex} ${jiaoziMarketConfig.baseCurrencyName}综合参考利润 ${pair.tiemengGeneralProfitIndex} ${pair.jiaoziRoute.restock}+${pair.tiemengRoute.restock} ${formatWulinyuanPairBargainLabel(pair)} ${pair.cityName} 往返 ${wulinyuanCityName}`);
-  }
-  if (lines.length === 0) {
+  const { best, byRestock } = getWulinyuanRanking(goodsData, mode, options.from);
+  if (!best) {
     const emptyText = options.emptyText ?? "武林源行情暂无可用路线";
     return { output: emptyText, first: emptyText };
   }
-  const topLine = lines[best?.lineIndex ?? 0];
+  const lines = byRestock.filter(Boolean).map(formatMixedLine);
+  const topLine = formatMixedLine(best);
   const title = options.titlePrefix ?? getWulinyuanOutputTitle(mode);
   const shortTitle = options.shortTitle ?? getWulinyuanOutputTitle(mode, true);
   const detailHint = options.detailHint ?? getWulinyuanDetailCommandHint(mode);
@@ -424,7 +391,7 @@ function getXiuwuRouteOutput(goodsData: GetPricesProducts, mode: MixedCurrencyMa
   // 修武固定只看修格里城和武林源之间的往返，其余计算公式沿用交子行情逻辑。
   const modeLabel = mode === "mixed-total-first" ? "总和优先" : mode === "mixed-tiemeng-first" ? `${jiaoziMarketConfig.baseCurrencyName}优先` : `${jiaoziMarketConfig.currencyName}优先`;
   return getWulinyuanRouteOutput(goodsData, mode, {
-    candidateCities: [xiuwuCityName],
+    from: xiuwuCityName,
     titlePrefix: `${xiuwuCommandName}往返跑商行情——${modeLabel}`,
     shortTitle: `${xiuwuCommandName}往返跑商行情第一名——${modeLabel}`,
     detailHint: getXiuwuDetailCommandHint(mode),
@@ -579,15 +546,16 @@ function getWulinyuanRestockPeakDebugLines(goodsData: GetPricesProducts) {
     { name: `${jiaoziMarketConfig.baseCurrencyName}优先`, mode: "mixed-tiemeng-first" as const },
   ];
   return modes.map(({ name, mode }) => {
+    const { byRestock } = getWulinyuanRanking(goodsData, mode);
     let peak = null;
     let firstDrop = null;
     let prev = null;
     for (let restock = 0; restock <= wulinyuanMaxRestock; restock++) {
-      const pair = findBestWulinyuanPair(goodsData, restock, mode);
+      const pair = byRestock[restock];
       if (!pair) {
         continue;
       }
-      const value = mode === "mixed-total-first" ? pair.totalGeneralProfitIndex : mode === "mixed-jiaozi-first" ? pair.jiaoziGeneralProfitIndex : pair.tiemengGeneralProfitIndex;
+      const value = mode === "mixed-total-first" ? pair.score : mode === "mixed-jiaozi-first" ? pair.mixed.jiaoziScore : pair.mixed.tiemengScore;
       if (!peak || value > peak.value) {
         peak = { restock, value, pair };
       }
@@ -600,7 +568,7 @@ function getWulinyuanRestockPeakDebugLines(goodsData: GetPricesProducts) {
       return `${name}转折：无可用路线`;
     }
     const dropText = firstDrop ? `，首次下降 ${firstDrop.prevRestock}书${firstDrop.prevValue}->${firstDrop.restock}书${firstDrop.value}` : `，${wulinyuanMaxRestock}书内未下降`;
-    return `${name}峰值：${peak.restock}书 ${peak.value} ${peak.pair.jiaoziRoute.restock}+${peak.pair.tiemengRoute.restock} ${peak.pair.cityName}${dropText}`;
+    return `${name}峰值：${peak.restock}书 ${peak.value} ${peak.pair.go.restock}+${peak.pair.back.restock} ${peak.pair.from}${dropText}`;
   });
 }
 
@@ -613,24 +581,15 @@ function formatWulinyuanRouteDetail(route: MixedRoute['go'], go: boolean) {
 
 function getWulinyuanBestRouteDetailDebugLines(goodsData: GetPricesProducts) {
   // 调试用：展示总和优先模式下当前最优往返解的完整两段数据。
-  let best = null;
-  for (let restock = 0; restock <= wulinyuanMaxRestock; restock++) {
-    const pair = findBestWulinyuanPair(goodsData, restock, "mixed-total-first");
-    if (!pair) {
-      continue;
-    }
-    if (!best || pair.primary > best.primary) {
-      best = pair;
-    }
-  }
+  const { best } = getWulinyuanRanking(goodsData, "mixed-total-first");
   if (!best) {
     return ["当前最优解详情：无可用路线"];
   }
   return [
-    `当前最优解详情：${best.cityName} 往返 ${wulinyuanCityName}`,
-    `净收益：${jiaoziMarketConfig.currencyName}${best.route.mixed.jiaozi.toFixed(1)} ${jiaoziMarketConfig.baseCurrencyName}${best.route.mixed.tiemeng.toFixed(1)} 总和综合参考利润${best.totalGeneralProfitIndex} ${formatWulinyuanPairBargainLabel(best)}`,
-    `去程：${formatWulinyuanRouteDetail(best.jiaoziRoute, true)}`,
-    `回程：${formatWulinyuanRouteDetail(best.tiemengRoute, false)}`,
+    `当前最优解详情：${best.from} 往返 ${wulinyuanCityName}`,
+    `净收益：${jiaoziMarketConfig.currencyName}${best.mixed.jiaozi.toFixed(1)} ${jiaoziMarketConfig.baseCurrencyName}${best.mixed.tiemeng.toFixed(1)} 总和综合参考利润${best.score} ${marketHaggle(best)}`,
+    `去程：${formatWulinyuanRouteDetail(best.go, true)}`,
+    `回程：${formatWulinyuanRouteDetail(best.back, false)}`,
   ];
 }
 
@@ -664,8 +623,8 @@ function getWulinyuanMarketDebugOutput() {
   }
 
   const restock = 1;
-  const jiaoziBest = findBestWulinyuanPair(goodsData, restock, "mixed-jiaozi-first");
-  const tiemengBest = findBestWulinyuanPair(goodsData, restock, "mixed-tiemeng-first");
+  const jiaoziBest = getWulinyuanRanking(goodsData, "mixed-jiaozi-first").byRestock[restock];
+  const tiemengBest = getWulinyuanRanking(goodsData, "mixed-tiemeng-first").byRestock[restock];
   const pairedCities = (mixedBySnapshot.get(goodsData) ?? []).map(pair => pair.byRestock[restock]).filter(Boolean);
   const topCities = pairedCities.sort((a, b) => b.efficiency - a.efficiency).slice(0, 10)
     .map(route => `${route.from} 交子折算${route.mixed.jiaoziScore} 铁盟币${route.mixed.tiemengScore}`);
@@ -679,8 +638,8 @@ function getWulinyuanMarketDebugOutput() {
     ...getWulinyuanReturnDebugLines(goodsData),
     ...getWulinyuanRestockPeakDebugLines(goodsData),
     ...getWulinyuanBestRouteDetailDebugLines(goodsData),
-    `1书最佳交子指数：${jiaoziBest?.jiaoziGeneralProfitIndex ?? "无"}`,
-    `1书最佳铁盟币指数：${tiemengBest?.tiemengGeneralProfitIndex ?? "无"}`,
+    `1书最佳交子指数：${jiaoziBest?.mixed.jiaoziScore ?? "无"}`,
+    `1书最佳铁盟币指数：${tiemengBest?.mixed.tiemengScore ?? "无"}`,
     `1书可往返城市数：${pairedCities.length}`,
     topCities.length ? `候选城市：\n${topCities.join("\n")}` : "候选城市：无",
     `短行情缓存：${shortMarketText(mixed_total_first_short_output_str)}`,

@@ -119,7 +119,7 @@ function compare(a: PersonalRoute, b: PersonalRoute) {
 function calculatePairs(
   prices: GetPricesProducts,
   profile: TradeProfile,
-  options: PlanOptions,
+  options: PlanOptions & { mixedOnly?: boolean },
 ) {
   const limit = Math.min(10, Math.max(0, Math.floor(profile.maxRestock)))
   const roles = effectiveRoles(profile)
@@ -246,11 +246,13 @@ function calculatePairs(
   for (let i = 0; i < stations.length; i++) {
     for (let j = i + 1; j < stations.length; j++) {
       let a = stations[i], b = stations[j]
+      const cross = a.city === wulinyuan || b.city === wulinyuan
+      if (options.mixedOnly && !cross) continue
       if (options.from === b.city) [a, b] = [b, a]
       if (options.from && options.from !== a.city) continue
       const travel = findFatigue(a.city, b.city, driver)
       if (!travel) continue
-      if (a.city === wulinyuan || b.city === wulinyuan) {
+      if (cross) {
         const pair = mixedPair(a, b, options.crossPrices, travel, profile.maxLot, limit)
         pairs.push(pair)
         mixed.push(pair)
@@ -280,6 +282,10 @@ function rankPairs(pairs: ReturnType<typeof calculatePairs>['pairs']): PersonalP
 
 export function planPersonalRoutes(prices: GetPricesProducts, profile: TradeProfile, options: PlanOptions = {}) {
   return rankPairs(calculatePairs(prices, profile, options).pairs)
+}
+
+export function planPersonalMixedPairs(prices: GetPricesProducts, profile: TradeProfile, crossPrices: GetPricesProducts) {
+  return calculatePairs(prices, profile, { crossPrices, mixedOnly: true }).mixed
 }
 
 export function planPublicRoutes(prices: GetPricesProducts, crossPrices?: GetPricesProducts) {

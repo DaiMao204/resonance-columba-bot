@@ -4,7 +4,6 @@ const crossCurrency = {
   getSpecialCurrencyOutputTitle: '交子行情标题',
   getSpecialCurrencyDetailCommandHint: '查看交子排行的指令',
   getXiuwuDetailCommandHint: '查看修武排行的指令',
-  formatWulinyuanPairBargainLabel: '武林源往返议价方式',
   getSpecialCurrencyShortcutOutput: '切换交子行情优先级',
   getSpecialCurrencySellPriceLine: '武林源商品售价',
   getSpecialCurrencyBuyPriceLine: '武林源商品买价',
@@ -29,9 +28,6 @@ const variables = {
   buyTrend_updown: '买价趋势', 'needNum.toString()': '所需数量', num: '已有数量', needVariation: '所需幅度',
   title: '标题', modeLabel: '优先级', xiuwuCommandName: '修武指令', wulinyuanCityName: '武林源',
   shortTitle: '首选标题', topLine: '首选路线', first: '首选路线', detailHint: '排行提示',
-  restock: '总用书数', 'pair.totalGeneralProfitIndex': '总利润', 'pair.jiaoziGeneralProfitIndex': '交子利润',
-  'pair.tiemengGeneralProfitIndex': '铁盟币利润', 'pair.jiaoziRoute.restock': '去程用书数',
-  'pair.tiemengRoute.restock': '回程用书数', 'formatWulinyuanPairBargainLabel(pair)': '议价方式',
   label: '商品或站名', 'graduateProfile.tradeLevel': '贸易等级', 'graduateProfile.maxLot': '仓容',
   'quote.variation': '幅度', 'alertPrice(quote.price, station)': '当前售价',
   'alertPrice(ItemMaxPrice[Item].price, ItemMaxPrice[Item].city)': '最高售价',
@@ -270,8 +266,6 @@ function scanMarket(file, source) {
       add(node.arguments[1], '行情通报', '商品买价提醒' + atAll(node.arguments[1]))
     } else if (call === 'send' && node.expression.expression.getText() === 'session') {
       add(node.arguments[0], section, (command || '行情查询') + ' · 聊天回复')
-    } else if (call === 'push' && fn === 'getWulinyuanRouteOutput') {
-      add(node.arguments[0], '跨币行情', '武林源路线明细')
     }
 
     // 仅在已知输出位置取文案，避开指令注册、筛选条件、调试分段和极简行情的 replace 标记。

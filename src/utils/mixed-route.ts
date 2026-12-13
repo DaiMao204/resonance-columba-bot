@@ -5,6 +5,7 @@ import { calculateGeneralProfitIndex, GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONST
 
 // 国服 ListFactory 80308922。行情以铁盟币标价，按交易站货币折算。
 export const jiaoziDivisor = 20
+export const xiuwuCityName = '修格里城'
 
 // ConfigFactory 99900062，连续无交易时第六批强制刷新。
 export const wulinyuanQuoteCycles = 6
@@ -53,6 +54,35 @@ export interface MixedPair {
   byRestock: MixedRoute[]
   jiaozi: MixedRoute[]
   tiemeng: MixedRoute[]
+}
+
+export type MixedPriority = 'byRestock' | 'jiaozi' | 'tiemeng'
+
+// 三个目标各自有一套装货、用书和议价方案。先按目标取方案，再比较未取整的收益指数。
+function mixedIndex(route: MixedRoute, priority: MixedPriority) {
+  if (priority === 'byRestock') return route.efficiency
+  const books = route.go.restock + route.back.restock
+  return route.mixed[priority] / (route.fatigue + books * GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONSTANT)
+}
+
+export function rankMixedRoutes(pairs: MixedPair[], priority: MixedPriority, from?: string) {
+  function better(route: MixedRoute, best?: MixedRoute) {
+    if (!best) return true
+    const diff = mixedIndex(route, priority) - mixedIndex(best, priority)
+    return diff > 0 || (diff === 0 && route.efficiency > best.efficiency)
+  }
+  const byRestock: MixedRoute[] = []
+  for (const pair of pairs) {
+    if (from && pair.from !== from) continue
+    for (const [books, route] of pair[priority].entries()) {
+      if (route && better(route, byRestock[books])) byRestock[books] = route
+    }
+  }
+  let best: MixedRoute | undefined
+  for (const route of byRestock) {
+    if (route && better(route, best)) best = route
+  }
+  return { best, byRestock }
 }
 
 // 买入时按本站币种逐件取整，入库成本另外保留原币的未税单价。

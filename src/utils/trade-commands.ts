@@ -6,7 +6,7 @@ import {
   isTradeUnlockEnabled, tradeGoodPrestige, tradeRoleTier, tradeRoleTiers, tradeStationPrestige, wulinyuan,
 } from '../interfaces/trade-profile'
 import { toSimplified } from './chinese'
-import { tradeHelpFor } from './trade-help'
+import { personalMixedCommands, tradeHelpFor } from './trade-help'
 
 const aliases: Record<string, string> = {
   修: '修格里城', 修城: '修格里城', 修格里: '修格里城', 铁盟: '铁盟哨站', 哨站: '铁盟哨站',
@@ -109,17 +109,31 @@ function books(token: string) {
   if (match) return numberIn(match[1] ?? match[2], 0, 10, '进货书上限')
 }
 
-export function parseTradeQuery(args: string): { from?: string; maxRestock?: number } {
-  const result: { from?: string; maxRestock?: number } = {}
+export interface TradeQuery {
+  from?: string
+  maxRestock?: number
+  mixed?: { name: '交子' | '修武'; mode: '0' | '1' | '2' }
+}
+
+export function parseTradeQuery(args: string, command = '我的行情'): TradeQuery {
+  const result: TradeQuery = {}
+  const mixed = personalMixedCommands.includes(command)
+  let mode = mixed ? command.match(/[012]$/)?.[0] : undefined
   for (const token of tokens(args)) {
     const count = books(token)
     if (count !== undefined) {
       if (result.maxRestock !== undefined) throw new Error('用书上限写了两次，留一个就行。')
       result.maxRestock = count
+    } else if (mixed) {
+      if (mode || !/^[012]$/.test(token)) throw new Error('优先级只填一个数字，0 看综合收益，1 优先赚交子，2 优先赚铁盟币。用书上限另写，比如「我的交子2 3书」。')
+      mode = token
     } else {
       if (result.from) throw new Error('一次只能选一个起点，比如「我的行情 7港 3书」。')
       result.from = station(token.replace(/^从|出发$/g, ''))
     }
+  }
+  if (mixed) {
+    result.mixed = { name: command.includes('修武') ? '修武' : '交子', mode: mode === '0' || mode === '2' ? mode : '1' }
   }
   return result
 }

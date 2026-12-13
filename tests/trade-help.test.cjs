@@ -19,7 +19,7 @@ const topics = [
   ['调整货仓、声望与议价', '货仓、声望与议价', '声望', '议价', '跑商设置'],
   ['调整乘员共振', '乘员共振', '乘员', '跑商共振', '跑商乘员'],
   ['调整排除城市', '排除城市', '跑商排除'],
-  ['查行情', '行情', '我的行情', '我的详细行情', '起点'],
+  ['查行情', '行情', '我的行情', '我的详细行情', '起点', '交子', '修武', '我的交子0', '我的详细修武2'],
   ['档案', '跑商档案', '跑商导入', '跑商导出', '跑商重置', 'MaaResonance'],
 ]
 
@@ -99,12 +99,13 @@ test('目录和六页帮助里的设置、共振、排除和行情示例能用�
       assert.doesNotThrow(() => parseTradeEdit(p, command, args), line)
     } else if (['跑商乘员', '跑商商品'].includes(command)) {
       assert.doesNotThrow(() => formatTradeList(p, command, args), line)
-    } else if (['我的行情', '我的详细行情'].includes(command)) {
-      assert.doesNotThrow(() => parseTradeQuery(args), line)
+    } else if (/^我的(?:详细)?(?:行情|交子|修武)[012]?$/.test(command)) {
+      const query = parseTradeQuery(args, command)
+      if (!command.endsWith('行情')) assert.ok(query.mixed, line)
     } else continue
     checked.add(command)
   }
-  for (const command of ['跑商设置','跑商共振','跑商排除','我的行情','我的详细行情']) assert.ok(checked.has(command), command)
+  for (const command of ['跑商设置','跑商共振','跑商排除','我的行情','我的详细行情','我的交子','我的修武','我的详细交子','我的详细修武']) assert.ok(checked.has(command), command)
   assert.match(tradeHelp('声望'), /仓600 全城10 7港20 3书/)
   for (const short of [false, true]) {
     assert.match(tradeHelp('2', short), /全城：统一声望，清空单城设置[\s\S]*累计砍价目标[\s\S]*累计抬价目标/)

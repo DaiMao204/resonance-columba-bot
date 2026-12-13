@@ -14,7 +14,7 @@ const samples = {
   商品或站名:'杭白菊', 加成名称:'减税任务等级', 加成数值:8, 声望要求:7,
   武林源买价时间:'2026/12/13 14:10:00', 国服行情时间:'2026/12/13 14:20:00',
   交子净收益:'15600.0', 铁盟币净收益:312000, 交子折算指数:3000, 铁盟币指数:3000,
-  总利润:6000, 交子利润:3000, 铁盟币利润:3000, 议价方式:'去程满抬砍 回程砍1抬满', 标题:'当前行情', 优先级:'利润优先',
+  议价方式:'去程满抬砍 回程砍1抬满', 标题:'当前行情', 优先级:'利润优先',
   首选路线:'修格里城 ↔ 七号自由港', 详细行情:'去程 红茶×240', 幅度:104, 趋势:'↗', 时间:'14:20', 价格:985,
   商品列表:'红茶、发动机', 快照时间:'14:20', 原幅度:108, 原趋势:'↘', 当前售价:1250, 最高价城市:'曼德矿场',
   最高售价:1390, 原材料:'红茶', 原材料价格:580, 查询内容:'红茶', 买价幅度:92, 买价趋势:'↘', 买价:600,
@@ -26,7 +26,7 @@ const samples = {
   配置链接:'https://www.rsnswiki-deck-builder.com/cn/trade-profile.html', 详细行情指令:'详细行情',
   终点:'岚心城', 综合参考利润:10974, 声望等级:20, 前缀:'', 乘员:'朱利安', 加购上限提示:'',
   目标QQ:'123456789', 代改前缀:'@123456789 ', 代改对象:'QQ 123456789 · ',
-  授权名单:'123456789、234567890', 乘员列表:'朱利安1 · 特产', 砍价幅度乘员:'乘员甲1', 抬价幅度乘员:'乘员乙3',
+  单独授权名单:'123456789、234567890', 例外名单:'345678901', 乘员列表:'朱利安1 · 特产', 砍价幅度乘员:'乘员甲1', 抬价幅度乘员:'乘员乙3',
   砍价成功率乘员:'乘员甲1', 抬价成功率乘员:'乘员乙3', 砍价次数乘员:'乘员甲1', 抬价次数乘员:'乘员乙3',
   首次成功率乘员:'乘员甲1', 失败后成功率乘员:'乘员乙3', 失败减耗乘员:'乘员甲1、乘员乙3',
   商品购入:'\n商品购入：\n七号自由港 92%↗ 时间 14:20 600', 原材料购入:'\n原材料购入：\n红茶 修格里城 92%↗ 时间 14:20 600',
@@ -35,9 +35,11 @@ const samples = {
   首个售价:'海角城 112%↗ 时间 14:20 售价 1200', 各地利润:600,
   行情正文:'七号自由港 ↔ 海角城', 首选标题:'综合利润往返跑商行情第一名', 排行提示:'详细行情',
 }
+const mixedCommands = ['我的交子','我的详细交子','我的修武','我的详细修武']
 const catalog = {
   '跑商档案': ['跑商配置','跑商配置帮助','跑商档案','跑商导入','跑商导出','跑商重置'],
-  '个人跑商': ['我的行情','我的详细行情','跑商设置','跑商共振','跑商商品','跑商乘员','跑商排除'],
+  '个人跑商': ['我的行情','我的详细行情',...mixedCommands,
+    '跑商设置','跑商共振','跑商商品','跑商乘员','跑商排除'],
   '跑商权限': ['跑商权限','跑商授权','跑商撤销','跑商名单'],
   '公共行情': ['当前行情','详细行情','无海行情','有行情吗','steam行情','交子','修武','交子调试','数据更新'],
   '武林源管理': ['武林源状态','武林源开启','武林源关闭','武林源自动'],
@@ -49,7 +51,15 @@ const catalog = {
 const aliases = {
   跑商配置帮助:['跑商帮助','跑商档案帮助','跑商help'], 当前行情:['當前行情'], 详细行情:['詳細行情'],
   无海行情:['無海行情'], 有行情吗:['有行情嗎'], 交子调试:['交子测试'],
-  时价:['時價'], 买价:['買價'], 详价:['詳價'], 交子:['交子0','交子1','交子2'], 修武:['修武0','修武1','修武2'],
+  时价:['時價'], 买价:['買價'], 详价:['詳價'],
+}
+for (const name of ['交子','修武',...mixedCommands]) {
+  aliases[name] = ['0','1','2'].map(mode => name + mode)
+}
+// 带「全群」的完整指令直接定位到对应回复，仍和单人授权放在同一页。
+const groupCommands = {
+  '跑商授权 全群': '全群授权', '跑商撤销 全群': '全群撤销',
+  '跑商权限 授权 全群': '全群授权', '跑商权限 撤销 全群': '全群撤销', '跑商权限 查询 全群': '全群查询',
 }
 const session = location.hash.slice(1)
 const drafts = new Map()
@@ -170,12 +180,40 @@ function pricePreview(row, scene, template) {
   })
 }
 
-function currencyPreview(row, scene, template) {
-  const xiuwu = selected.name === '修武' || scene === '修武'
+const priorities = ['总和优先', '交子优先', '铁盟币优先']
+
+function detailPreview(row, template, details, line) {
+  return fill(details, {
+    声望设置:template(['各城声望不同','统一声望'].includes(row.title) ? row.title : '满声望'),
+    共振设置:template(['全员零共振','自定义共振'].includes(row.title) ? row.title : '全员满共振'),
+    议价设置:template(row.title === '不议价' ? row.title : '已设置议价'),
+    路线列表:'\n' + line,
+  })
+}
+
+function currencyPreview(row, scene, template, values) {
+  const xiuwu = selected.name.endsWith('修武') || scene === '修武'
+  values.起点 = xiuwu ? '修格里城' : '七号自由港'
+  values.终点 = '武林源'
+  values.综合指数 = values.交子折算指数 + values.铁盟币指数
+  const line = template('武林源路线明细')
+  if (values.行情名称) {
+    // 搜索带数字的别名时，标题、推荐路线和后续查询示例使用同一种排序。
+    const query = $('search').value.trim()
+    const mode = scene === '排序方式' ? priorities.indexOf(row.title)
+      : selected.aliases.includes(query) ? Number(query.at(-1)) : 1
+    if (scene === '排序方式' || selected.aliases.includes(query)) $('incoming').textContent = selected.name + mode
+    values.优先级 = template(priorities[mode])
+    values.详细行情指令 = '我的详细' + values.行情名称 + mode
+    if (selected.name.startsWith('我的详细')) {
+      const details = fill(template('个人跨币详情'), { 标题:template('个人跨币详情标题') })
+      return detailPreview(row,template,details,line)
+    }
+    return fill(template(row.title === '个人跨币极简首选' ? row.title : '个人跨币首选'), { 首选路线:line })
+  }
   const restricted = row.title === '武林源极简首选格式'
   const short = restricted || scene === '首选路线' || selected.name === '当前行情'
   const priority = row.title.match(/(总和|交子|铁盟币)优先$/)?.[0] || '总和优先'
-  const line = template('武林源路线明细')
   const title = xiuwu
     ? fill(template('修武行情标题 · ' + (short ? '首选' : '排行')), { 优先级:template('修武行情标题 · ' + priority) || priority })
     : template('交子行情标题 · ' + (short ? '首选 · ' : '') + priority)
@@ -195,6 +233,8 @@ function preview(row) {
   }
   const values = { ...samples, 详细行情指令:personal ? '我的详细行情' : '详细行情',
     前缀: template('行情标题前缀'), 指令:selected.name }
+  const personalMixed = mixedCommands.includes(selected.name)
+  if (personalMixed) values.行情名称 = selected.name.slice(-2)
   if (template('往返不同')) {
     values.去程议价 = row.title === '往返相同'
       ? fill(template('抬价和砍价'), { 砍价次数:3, 抬价次数:4 }) : template('抬砍均满')
@@ -207,9 +247,9 @@ function preview(row) {
   }
   // 多段组成一条回复时，用同页的实时草稿填入标题、路线和前缀。
   let value = ['时价','买价','详价'].includes(selected.name) ? pricePreview(row,scene,template) : getText(row)
-  if (['首选路线','路线明细','跨币行情'].includes(scene) ||
+  if (['首选路线','路线明细','跨币行情','排序方式'].includes(scene) || (personalMixed && scene === '详细行情正文') ||
       (['交子','修武'].includes(scene) && /行情标题|排行的指令/.test(row.title))) {
-    value = currencyPreview(row,scene,template)
+    value = currencyPreview(row,scene,template,values)
   }
   const help = row.page ? row : selected.items.find(item => item.row.page)?.row
   if (row.page || scene === '帮助页标题与返回') {
@@ -243,11 +283,15 @@ function preview(row) {
       }) + '\n' + template(row.title === '还有下一页' ? row.title : '最后一页')
     } else value = fill(value, { 档案摘要:summary })
   }
-  if (scene === '名单与翻页' && (row.title.endsWith('标题') || value.includes('{名单名称}'))) {
-    const title = row.title === '授权群列表标题' ? row.title : '群内名单标题'
-    const body = row.title.endsWith('标题') ? template('名单 · 还有下一页') : value
-    if (title === '授权群列表标题') values.翻页指令 = '跑商权限 群列表 '
-    value = fill(body, { 名单名称:template(title) })
+  if (scene === '名单与翻页' && !['页码超出范围','所有群均无授权'].includes(row.title)) {
+    const groups = ['授权群列表标题','群列表 · 全群标记'].includes(row.title)
+    const status = row.title === '名单 · 全群未开启' ? row.title : '名单 · 全群已开启'
+    const title = groups ? template('授权群列表标题') : template('群内名单标题') + ' ' + template(status)
+    const list = groups ? template('群列表 · 全群标记') + '、234567890' : template('单独授权与例外名单')
+    const body = template(row.title === '名单 · 最后一页' ? row.title : '名单 · 还有下一页')
+    if (groups) values.翻页指令 = '跑商权限 群列表 '
+    $('incoming').textContent = groups ? '跑商权限 群列表' : selected.name === '跑商权限' ? '跑商权限 名单' : '跑商名单'
+    value = fill(body, { 名单名称:title, 授权名单:list })
   }
   if (scene === '乘员列表') {
     if (row.title !== '乘员列表正文') values.乘员列表 = '乘员甲1 · ' + value
@@ -266,12 +310,7 @@ function preview(row) {
     if (first) value = fill(first, { 首选路线:normal })
     else if (details) {
       if (!personal) values.贸易等级 = 80
-      value = values.前缀 + fill(details, {
-        声望设置:template(['各城声望不同','统一声望'].includes(row.title) ? row.title : '满声望'),
-        共振设置:template(['全员零共振','自定义共振'].includes(row.title) ? row.title : '全员满共振'),
-        议价设置:template(row.title === '不议价' ? row.title : '已设置议价'),
-        路线列表:'\n' + normal,
-      })
+      value = values.前缀 + detailPreview(row,template,details,normal)
     }
   } else if (scene === '保存后试算' || value.includes('{行情结果}')) {
     const estimate = fill(template('保存档案后试算'), {
@@ -330,8 +369,9 @@ function activate(row) {
   $('sample').textContent = fields.get(row.id).multiple ? scene + ' · ' + fieldTitle(row) : scene
   $('speaker').textContent = web ? '列车长跑商档案' : config ? 'Koishi 插件设置' : '科伦巴商会'
   $('scope').textContent = web ? '保存时同步生成本地配置页，不会更新线上网站。' : '保存只改本地文件。构建并更新插件后，机器人才能用上新文案。'
-  $('incoming').textContent = row.page ? selected.name + (selected.name === '跑商配置帮助' ? ' ' + row.page : '')
-    : selected.name === '跑商设置' ? '跑商设置 仓600' : selected.name
+  const groupCommand = Object.keys(groupCommands).find(cmd => cmd.startsWith(selected.name + ' ') && groupCommands[cmd] === scene)
+  $('incoming').textContent = groupCommand || (row.page ? selected.name + (selected.name === '跑商配置帮助' ? ' ' + row.page : '')
+    : selected.name === '跑商设置' ? '跑商设置 仓600' : selected.name)
   if (['管理员代改','管理员代操作','管理员代操作失败'].includes(row.title)) {
     $('incoming').textContent = samples.代改前缀 + $('incoming').textContent
   }
@@ -539,14 +579,16 @@ function showList(preferred, target) {
     if (filter && group.category !== filter) continue
     const names = [group.name,...group.aliases].map(name => name.toLowerCase())
     const labels = [...names,group.category].join(' ')
+    const groupScene = words[0] === group.name && groupCommands[words.join(' ')]
     const matches = group.items.filter(({ row,scene }) => {
       if ($('changed').checked && !drafts.has(row.id)) return false
+      if (groupScene) return scene === groupScene
       const haystack = [labels,scene,row.section,row.title,row.text,getText(row)].join(' ').toLowerCase()
       return words.every(w => haystack.includes(w)) ||
         (compact.length >= 5 && (pastedReply(compact,row.text) || (drafts.has(row.id) && pastedReply(compact,getText(row)))))
     })
     if (!matches.length) continue
-    const priority = !query ? 0 : names.includes(query) ? 3 : names.some(name=>name.includes(query)) ? 2 :
+    const priority = !query ? 0 : groupScene || names.includes(query) ? 3 : names.some(name=>name.includes(query)) ? 2 :
       group.category === query ? 1 : 0
     visible.push({ group, matches, priority })
   }

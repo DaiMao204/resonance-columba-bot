@@ -17,11 +17,11 @@ const admin = '1443197830', player = '987654321', target = '987654322', group = 
 const botId = '100000001'
 const { TEXT, DIRECT } = Universal.Channel.Type
 
-async function setup(t, prefix = ['/', '']) {
+async function setup(t, prefix = ['/', ''], prices) {
   const ctx = new Context({ prefix, delay: { prompt: 1 } })
   ctx.plugin(sqlite, { path: ':memory:' })
   ctx.plugin(scope => registerPersonalTrade(scope, {
-    prices: () => undefined, output: text => text, steam: () => false, short: () => false,
+    prices: () => prices, crossPrices: () => prices, output: text => text, steam: () => false, short: () => false,
   }))
   let bot, serial = 0
   const replies = []
@@ -81,6 +81,42 @@ test('管理员在群聊和私聊用前置真实 @ 或文字 @QQ号 修改未授
   }
   assert.match(await send(target, TEXT, '跑商档案'), /没开通|未开通/)
   assert.match(await send(target, DIRECT, '跑商档案'), /私聊/)
+})
+
+test('个人跨币指令经 Koishi 消息分发后保留前置 @、优先级和临时用书上限', async t => {
+  const { send, profiles } = await setup(t, ['/', ''], {
+    红茶: { buy: { 修格里城: { price: 100 } }, sell: { 武林源: { price: 3000 } } },
+    杭白菊: { buy: { 武林源: { price: 100 } }, sell: { 修格里城: { price: 3000 } } },
+  })
+  await send(admin, TEXT, h.at(target), ' 跑商设置 仓421 议价0 3书')
+  const before = await profiles()
+  const top = await send(admin, TEXT, h.at(target), ' /我的修武2 0书')
+  assert.match(top, /自身修武.*铁盟币优先[\s\S]*0书路线/)
+  const followUp = top.match(/具体排行请使用指令 (.+) 查看/)[1]
+  assert.equal(followUp, '@' + target + ' 我的详细修武2 0书')
+  const detail = await send(admin, DIRECT, followUp)
+  assert.match(detail, /自身修武.*铁盟币优先.*421货仓\n0书路线 .*修格里城 往返 武林源$/)
+  assert.match(await send(admin, TEXT, '我的交子0'), /还没有.*档案/)
+  assert.deepEqual(await profiles(), before)
+})
+
+test('全群开放只授予自用权限，实际 @ 可单独停用和恢复，关闭全群不打断管理员代操作', async t => {
+  const { send } = await setup(t)
+  await send(admin, TEXT, '跑商授权 ', h('at', { type: 'all' }))
+  assert.match(await send(player, TEXT, '跑商配置'), /没开通/)
+  assert.match(await send(admin, DIRECT, '跑商授权 ' + group + ' 全群'), /已开启全群/)
+  assert.match(await send(player, TEXT, '跑商设置 仓720'), /已保存/)
+  assert.match(await send(player, TEXT, h.at(target), ' 跑商设置 仓800'), /只有管理员/)
+  assert.match(await send(player, TEXT, '跑商撤销 全群'), /只有跑商管理员/)
+  assert.match(await send(admin, TEXT, '跑商撤销 ', h.at(player)), /已撤销/)
+  assert.match(await send(player, TEXT, '跑商档案'), /没开通/)
+  assert.match(await send(admin, TEXT, '跑商授权 ', h.at(player)), /已授权/)
+  assert.match(await send(target, TEXT, '跑商设置 仓555'), /已保存/)
+  assert.match(await send(admin, TEXT, h.at(target), ' 跑商重置'), /确认/)
+  assert.match(await send(admin, TEXT, '跑商撤销 全群'), /已撤销全群/)
+  assert.match(await send(target, TEXT, '跑商档案'), /没开通/)
+  assert.match(await send(player, TEXT, '跑商档案'), /720仓/)
+  assert.match(await send(admin, TEXT, h.at(target), ' 跑商重置 确认'), /已清除/)
 })
 
 test('已获群授权的普通玩家也不能用前置 @ 代操作', async t => {

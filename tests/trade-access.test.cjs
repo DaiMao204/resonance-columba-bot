@@ -59,7 +59,13 @@ test('跑商权限按群聊和私聊给出可直接使用的示例，名单不�
     assert.equal(await manage('跑商权限 帮助', chat), reply)
     assert.doesNotMatch(reply, new RegExp(groupA))
     const examples = reply.split('\n').filter(line => line.startsWith('跑商') && !line.startsWith('跑商权限设置'))
-    const [grant, revoke, query, list, groups] = examples.map(line => line.replace('群号', groupA).replace('QQ号', player))
+      .map(line => line.replace('群号', groupA).replace('QQ号', player))
+    const [open, close, check] = examples.filter(line => line.endsWith('全群'))
+    assert.match(await manage(open, chat), /已开启全群/)
+    assert.match(await manage(check, chat), /已开启全群/)
+    assert.match(await manage(close, chat), /已撤销全群/)
+    assert.match(await manage(check, chat), /未开启全群/)
+    const [grant, revoke, query, list, groups] = examples.filter(line => !line.endsWith('全群'))
     assert.match(await manage(grant, chat), /已授权/)
     assert.match(await manage(query, chat), /已授权/)
     assert.match(await manage(list, chat), new RegExp(player))
@@ -79,6 +85,7 @@ test('personal commands default to denied and only the OneBot administrator can 
   assert.match(await manage('跑商权限'), /授权/)
   for (const command of [
     '跑商设置 仓700', '我的行情', '我的详细行情', '跑商档案', '跑商导出', '跑商重置 确认',
+    '我的交子', '我的详细交子0', '我的修武1', '我的详细修武2 3书',
     '跑商导入 R1.bad', '跑商导入 确认', '跑商配置帮助', '跑商配置帮助 6', '跑商帮助', '跑商档案帮助 4', '跑商help',
     '跑商配置', '跑商商品 7港', '跑商乘员 7港', '跑商共振', '跑商排除',
   ]) {
@@ -104,7 +111,7 @@ test('group permissions are isolated and never allow players into private chat',
   assert.match(await manage('跑商授权 ' + player), /已授权/)
   assert.match(await send('跑商设置 仓735'), /已保存/)
   const before = await rows()
-  for (const message of ['跑商档案', '跑商设置 仓800', '跑商导出', '跑商导出 确认', '我的行情']) {
+  for (const message of ['跑商档案', '跑商设置 仓800', '跑商导出', '跑商导出 确认', '我的行情', '我的交子2', '我的详细修武']) {
     const result = await send(message, player, direct)
     assert.match(result, /私聊/)
     assert.doesNotMatch(result, /735仓|已保存|R1\./)
@@ -182,6 +189,7 @@ test('授权群直接导出档案码，撤销授权仍会取消待确认的导�
 test('missing database cannot grant access or save a profile', async t => {
   const { send, manage } = await setup(t, false)
   assert.match(await manage('跑商授权 ' + player), /数据库/)
+  assert.match(await manage('跑商授权 全群'), /数据库/)
   assert.doesNotMatch(await send('跑商设置 仓800'), /已保存/)
 })
 
@@ -236,4 +244,130 @@ test('名单独立分页，授权和撤销与玩家同时发来的指令按顺�
   assert.match(blocked, denied)
   await manage('跑商授权 ' + player)
   assert.match(await send('跑商档案'), /760仓/)
+})
+
+test('全群授权只接受管理员明确指定的本群或私聊群号，新成员可直接使用，不能跨群或私聊', async t => {
+  const { manage, send, rows, reload } = await setup(t)
+  for (const input of ['全群 ' + player, groupB + ' 全群', '全群 全群', '@全群', h('at', { type: 'all' })]) {
+    await manage('跑商授权 ' + input)
+  }
+  await manage('跑商授权 全群', direct)
+  await send('跑商授权 全群')
+  await send('跑商授权 全群', admin, groupA, 'other')
+  for (const group of [groupA, groupB]) assert.match(await send('跑商配置', player, group), denied)
+
+  assert.match(await manage('跑商授权 ' + groupA + ' 全群', direct), /全群/)
+  assert.match(await manage('跑商权限 查询 全群'), /全群/)
+  assert.match(await manage('跑商权限 查询 ' + groupA + ' ' + player, direct), /全群/)
+  assert.match(await manage('跑商权限 群列表', direct), new RegExp(groupA))
+  assert.deepEqual(await rows(), [])
+  assert.match(await send('跑商设置 仓675'), /已保存/)
+  await reload()
+  assert.match(await send('跑商配置', '987654399'), /^跑商配置/)
+  assert.match(await send('跑商档案'), /675仓/)
+  assert.match(await send('跑商档案', player, groupB), denied)
+  assert.match(await send('跑商档案', player, direct), /私聊/)
+  assert.doesNotMatch(await send('跑商档案', player, groupA, 'other'), /675仓/)
+  for (const cmd of ['跑商名单', '跑商权限 查询 全群', '跑商撤销 全群']) {
+    assert.match(await send(cmd), /管理员/)
+  }
+  assert.match(await send('跑商档案'), /675仓/)
+  await manage('跑商权限 撤销 全群')
+  assert.match(await send('跑商档案'), denied)
+  assert.doesNotMatch(await manage('跑商权限 群列表', direct), new RegExp(groupA))
+  assert.equal((await rows()).length, 1)
+})
+
+test('全群开启时可单独禁用玩家，例外跨重载及重新开群保留，单独授权后恢复', async t => {
+  const { manage, send, reload } = await setup(t)
+  const lateGrant = '987654325'
+  await manage('跑商授权 ' + player)
+  await manage('跑商授权 ' + other)
+  await manage('跑商权限 授权 全群')
+  await manage('跑商授权 全群', groupB)
+  await manage('跑商授权 ' + lateGrant)
+  await manage('跑商撤销 ' + h.at(player))
+  await manage('跑商授权 全群')
+  await reload()
+  assert.match(await send('跑商设置 仓720'), denied)
+  assert.match(await send('跑商设置 仓730', player, groupB), /已保存/)
+  assert.match(await send('跑商配置', other), /^跑商配置/)
+  const list = await manage('跑商名单 ' + groupA, direct)
+  assert.match(list, /全群/)
+  assert.match(list, /例外|禁用|排除|撤销|拒绝/)
+  for (const id of [player, other, lateGrant]) assert.equal(list.split(id).length, 2)
+  assert.match(await manage('跑商权限 查询 ' + player), /例外|已单独撤销/)
+
+  await manage('跑商撤销 ' + groupA + ' 全群', direct)
+  await reload()
+  assert.match(await send('跑商配置', other), /^跑商配置/)
+  assert.match(await send('跑商配置', lateGrant), /^跑商配置/)
+  assert.match(await send('跑商档案'), denied)
+  await manage('跑商授权 全群')
+  assert.match(await send('跑商档案'), denied)
+  await manage('跑商授权 ' + h.at(player))
+  assert.match(await send('跑商档案'), /730仓/)
+  await manage('跑商撤销 全群')
+  assert.match(await send('跑商档案'), /730仓/)
+  assert.match(await send('跑商配置', other), /^跑商配置/)
+})
+
+test('只剩例外名单的群不列入已授权群，重开后仍拒绝例外玩家', async t => {
+  const { manage, send, reload } = await setup(t)
+  await manage('跑商授权 全群')
+  await manage('跑商撤销 ' + groupA + ' ' + player, direct)
+  await manage('跑商授权 ' + other, groupB)
+  await manage('跑商撤销 全群')
+  await reload()
+  const groups = await manage('跑商权限 群列表', direct)
+  assert.doesNotMatch(groups, new RegExp(groupA))
+  assert.match(groups, new RegExp(groupB))
+  assert.match(await manage('跑商名单'), new RegExp(player))
+  await manage('跑商授权 全群')
+  assert.match(await send('跑商配置'), denied)
+  assert.match(await send('跑商配置', other), /^跑商配置/)
+})
+
+test('撤销全群取消失去权限者的导入和重置，不影响个人授权或其他群的确认', async t => {
+  const { send, manage } = await setup(t)
+  const reset = '987654323', elsewhere = '987654324'
+  await manage('跑商授权 ' + player)
+  await manage('跑商授权 全群')
+  await manage('跑商授权 全群', groupB)
+  await manage('跑商设置 仓855')
+  const draft = await manage('跑商导出')
+  for (const [id, group] of [[player, groupA], [other, groupA], [elsewhere, groupB]]) {
+    assert.match(await send(draft, id, group), /尚未保存/)
+  }
+  await send('跑商设置 仓615', reset)
+  assert.match(await send('跑商重置', reset), /跑商重置 确认/)
+  await manage('跑商撤销 全群')
+  await manage('跑商授权 全群')
+  assert.doesNotMatch(await send('跑商导入 确认', other), /已导入/)
+  assert.doesNotMatch(await send('跑商重置 确认', reset), /已清除/)
+  assert.match(await send('跑商档案', reset), /615仓/)
+  assert.match(await send('跑商导入 确认', player), /已导入/)
+  assert.match(await send('跑商导入 确认', elsewhere, groupB), /已导入/)
+})
+
+test('全群例外超过一页时，群内和私聊翻页可查全所有玩家且不重复', async t => {
+  const { manage } = await setup(t)
+  await manage('跑商授权 全群')
+  const ids = Array.from({ length: 21 }, (_, index) => String(400000000 + index))
+  for (const id of ids) await manage('跑商撤销 ' + id)
+  const first = await manage('跑商名单')
+  assert.match(first, /跑商名单 2/)
+  const second = await manage('跑商名单 ' + groupA + ' 2', direct)
+  for (const id of ids) assert.equal((first + '\n' + second).split(id).length, 2, id)
+  assert.doesNotMatch(second, /跑商名单 .*3$/)
+})
+
+test('全群开关与紧随其后的玩家写入按接收顺序生效', async t => {
+  const { manage, send } = await setup(t)
+  const [, saved] = await Promise.all([manage('跑商授权 全群'), send('跑商设置 仓665')])
+  assert.match(saved, /已保存/)
+  const [, blocked] = await Promise.all([manage('跑商撤销 全群'), send('跑商设置 仓775')])
+  assert.match(blocked, denied)
+  await manage('跑商授权 全群')
+  assert.match(await send('跑商档案'), /665仓/)
 })

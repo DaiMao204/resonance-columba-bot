@@ -15,13 +15,13 @@ const scenarios = {
   setupMessage: '填写配置', missingProfileMessage: '未建档', summary: '档案摘要', profilePage: '查看档案与翻页',
   routeLine: '往返议价方式', formatEstimate: '保存档案后试算', query: '个人行情 · 查询结果',
   formatPlan: '公共与个人行情', marketDetails: '详细行情正文', marketHaggle: '抬砍方式',
-  formatRoundTripLine: '路线格式',
+  formatRoundTripLine: '路线格式', formatMixedLine: '武林源路线明细', formatMixedPlan: '个人跨币行情',
   shortDetailDenial: '极简群 · 详细行情和我的详细行情不可用',
   handle: '个人指令处理', registerPersonalTrade: '个人指令异常',
   savedEstimate: '保存后试算失败', tradeGuide: 'Steam 群操作说明',
   tradeDenial: '玩家没有使用权限', instructions: '管理员指令帮助', listGrants: '群授权名单与翻页',
   wulinyuanStatus: '武林源开市状态', registerWulinyuanControl: '武林源管理权限',
-  registerTradeAccess: '管理群内授权', menu: '帮助目录', tradeHelp: '查找帮助主题',
+  setGroupAccess: '全群授权', registerTradeAccess: '管理群内授权', menu: '帮助目录', tradeHelp: '查找帮助主题',
   tokens: '消息过长', station: '交易站名称校验', formatTradeList: '查看商品和相关乘员',
   roleName: '乘员共振校验', relatedRoles: '乘员加成说明',
   numberIn: '数值范围校验', parseTradeQuery: '查询起点与用书',
@@ -68,6 +68,8 @@ const labels = {
   'best.fatigue': '疲劳', 'best.score': '综合指数', 'r.score': '综合指数',
   money: '利润', 'best.mixed.jiaozi.toFixed(1)': '交子净收益', 'Math.round(best.mixed.tiemeng)': '铁盟币净收益',
   'route.mixed.jiaoziScore': '交子折算指数', 'route.mixed.tiemengScore': '铁盟币指数',
+  restock: '总用书数', 'r.mixed.jiaoziScore': '交子折算指数', 'r.mixed.tiemengScore': '铁盟币指数',
+  mixedTitle: '标题', priority: '优先级', topLine: '首选路线',
   'info.label': '加成名称', 'p.wulinyuan[key]': '加成数值', required: '声望要求',
   mode: '开市模式', 'formatTime(status.lastBuy)': '武林源买价时间', 'formatTime(status.refreshTime)': '国服行情时间',
   haggle: '议价设置', cityLabel: '声望设置', roleLabel: '共振设置',
@@ -80,6 +82,12 @@ const labels = {
 function variable(expression, sf) {
   const key = expression.getText(sf).replace(/\s/g, '').replace(/'/g, '"').replace(/^\((.*)\)$/, '$1')
   if (key === 'state' && ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'wulinyuanStatus') return '跨币状态'
+  if (ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'listGrants') {
+    if (key === 'id') return '群号'
+    if (key === 'allowed||"无"') return '单独授权名单'
+    if (key === 'blocked||"无"') return '例外名单'
+  }
+  if (key === 'name' && ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'formatMixedPlan') return '行情名称'
   if ((key === 'label' || key === 'name') && ts.findAncestor(expression, ts.isFunctionDeclaration)?.name?.text === 'profilePage') {
     return key === 'label' ? '明细类别' : '明细名称'
   }
@@ -112,7 +120,7 @@ const unwrap = n => ts.isParenthesizedExpression(n) ? unwrap(n.expression) : n
 
 // 仅允许恢复当前分支里用于展示指令示例的表达式。即使删光示例并重开，
 // 仍可按程序上下文恢复，绝不将编辑框内的变量名直接当成代码。
-function exampleBindings({ fn, guards = [], caught }, names) {
+function exampleBindings({ fn, guards = [], caught, binding }, names) {
   const has = key => guards.includes(key)
   const prefix = { '{前缀}': 'prefix' }
   const next = { '{下一页}': '(page + 1)' }
@@ -136,6 +144,9 @@ function exampleBindings({ fn, guards = [], caught }, names) {
     case 'formatPlan':
       // 这里的 prefix 是行情标题的一部分，和代操作的 @ 前缀不同。
       if (has("mode==='current'")) return { '{详细行情指令}': 'detailCommand' }
+      break
+    case 'formatMixedPlan':
+      if (!binding && !guards.length) return { '{详细行情指令}': 'detailCommand' }
       break
     case 'listGrants':
       if (has('ids.length>pageSize')) return { '{翻页指令}': 'next', ...next }
@@ -247,9 +258,9 @@ function template(node, sf, context) {
 
 const replyFunctions = {
   '行情回复': ['setupMessage', 'missingProfileMessage', 'summary', 'profilePage', 'routeLine', 'formatEstimate', 'formatPlan',
-    'formatRoundTripLine', 'marketDetails', 'marketHaggle', 'shortDetailDenial', 'query', 'handle', 'registerPersonalTrade',
+    'formatRoundTripLine', 'formatMixedLine', 'formatMixedPlan', 'marketDetails', 'marketHaggle', 'shortDetailDenial', 'query', 'handle', 'registerPersonalTrade',
     'savedEstimate', 'tradeGuide'],
-  '跑商权限': ['tradeDenial', 'instructions', 'listGrants', 'registerTradeAccess'],
+  '跑商权限': ['tradeDenial', 'instructions', 'listGrants', 'setGroupAccess', 'registerTradeAccess'],
   '武林源管理': ['wulinyuanStatus', 'registerWulinyuanControl'],
   '跑商配置帮助': ['menu', 'tradeHelp'],
   '指令提示': ['formatTradeList'],
@@ -281,6 +292,7 @@ function replyTitle({ fn, guards, caught, binding }, title) {
   const has = key => guards.includes(key)
   const starts = key => guards.some(g => g.startsWith(key))
   if (fn === 'marketDetails') {
+    if (has('mixedTitle')) return '个人跨币详情'
     if (binding === 'cityLabel') return has('prestige.size>1') ? '各城声望不同' : has('prestige.has(20)') ? '满声望' : '统一声望'
     if (binding === 'roleLabel') return has('levels.every(r=>r.full)') ? '全员满共振' : starts('levels.every(') ? '全员零共振' : '自定义共振'
     if (binding === 'haggle') return has('!p.bargainPercent&&!p.raisePercent') ? '不议价' : '已设置议价'
@@ -295,10 +307,24 @@ function replyTitle({ fn, guards, caught, binding }, title) {
     if (binding === 'attempts') return '抬价和砍价'
     return has('go===back') ? '往返相同' : '往返不同'
   }
-  if (fn === 'query') return starts('q.from===wulinyuan&&p.excluded') ? '武林源已排除' : starts('q.from===wulinyuan') ? '武林源缺报价' : '没有双程盈利路线'
+  if (fn === 'formatMixedPlan') {
+    if (has('!best')) return '个人跨币无可用路线'
+    if (binding === 'priority') return has("digit==='0'") ? '总和优先' : has("digit==='2'") ? '铁盟币优先' : '交子优先'
+    if (binding === 'mixedTitle') return '个人跨币详情标题'
+    return has("mode==='short'") ? '个人跨币极简首选' : '个人跨币首选'
+  }
+  if (fn === 'query') {
+    if (starts("q.mixed?.name==='修武'")) return '修格里城已排除'
+    if (has('p.excluded.includes(wulinyuan)')) return '武林源已排除'
+    if (has('!crossPrices')) return '武林源缺报价'
+    return '没有双程盈利路线'
+  }
   if (fn === 'listGrants') {
-    if (has('page>1')) return '页码超出范围'
-    if (has('!ids.length')) return has('group') ? '本群无人获授权' : '所有群均无授权'
+    if (has('!ids.length&&page>1')) return '页码超出范围'
+    if (has('!ids.length&&!group')) return '所有群均无授权'
+    if (binding === 'grantList') return has('group') ? '单独授权与例外名单' : '群列表 · 全群标记'
+    if (has('enabled.has(group)')) return '名单 · 全群已开启'
+    if (has('!(enabled.has(group))')) return '名单 · 全群未开启'
     if (binding === 'listName') return has('group') ? '群内名单标题' : '授权群列表标题'
     return has('ids.length>pageSize') ? '名单 · 还有下一页' : '名单 · 最后一页'
   }
@@ -314,7 +340,7 @@ function replyTitle({ fn, guards, caught, binding }, title) {
     return '商品列表正文'
   }
   if (fn === 'validateTradeProfile') return has('!names.includes(name)') ? '城市、商品或乘员已失效' : '议价数值无效'
-  if (fn === 'parseTradeQuery') return has('result.from') ? '重复起点' : '重复用书上限'
+  if (fn === 'parseTradeQuery') return has('mixed') ? '跨币优先级有误' : has('result.from') ? '重复起点' : '重复用书上限'
   if (fn === 'relatedRoles') {
     if (has("role==='波克士'")) return '行车疲劳'
     if (has('skill.buyMore?.all')) return '通用加购'
@@ -402,15 +428,28 @@ function replyTitle({ fn, guards, caught, binding }, title) {
     if (has('session.isDirect')) return '普通玩家私聊'
     if (has('!group')) return '无法确认群号'
     if (has('!db')) return '授权数据库未连接'
-    if (guards.some(g => g.startsWith('!awaithasGrant('))) return '本群未授权'
+    if (starts('blocked||')) return '本群未授权'
     return '平台或 QQ 号不符合要求'
+  }
+  if (fn === 'setGroupAccess') {
+    if (has("action==='查询'")) return has('enabled') ? '全群已开启' : '全群未开启'
+    if (has("action==='授权'")) return '开启全群授权'
+    return has('!enabled') ? '全群无需撤销' : '撤销全群授权'
   }
   if (fn === 'registerTradeAccess') {
     if (has('!isTradeOwner(session)')) return '非管理员管理授权'
     if (has('!db')) return '授权数据库未连接'
     if (caught) return '核对权限失败'
-    if (has("action==='查询'")) return has('exists') ? '已授权' : '未授权'
-    if (has('exists') || has('!(exists)')) return has('exists') ? '撤销成功' : '无需撤销'
+    if (has("action==='查询'")) {
+      if (has('blocked')) return '已在例外名单'
+      if (has('individual')) return '已单独授权'
+      return has('all') ? '通过全群授权' : '未授权'
+    }
+    if (has("action==='授权'")) return has('all') ? '全群开启时单独授权' : '单独授权成功'
+    if (has('blocked')) return '已单独禁用'
+    if (has('!(individual)')) return '无需撤销'
+    if (has('all')) return '全群开启时单独禁用'
+    if (!guards.length) return '撤销个人授权'
     if (has('!parts')) return '玩家格式错误'
     if (starts("direct&&(action==='名单'")) return '私聊名单缺少群号'
     if (starts("action!=='群列表'")) return has('direct') ? '私聊缺少群号' : '无法确认当前群号'
@@ -453,8 +492,8 @@ function scanTs(file, source) {
       if (n.getText(sf).includes('encodeTradeCode(')) return
       const context = section === '配置网页' ? {} : replyContext(n, sf)
       // 已明确用途的模板允许改为英文、单字或只保留变量。条件不成立的空串仍由程序控制。
-      context.whole = !!topicPage || ['summary','profilePage','tradeHelp','marketDetails','marketHaggle',
-        'listGrants','wulinyuanStatus','formatTradeList'].includes(context.fn)
+      context.whole = !!topicPage || ['summary','profilePage','tradeHelp','marketDetails','marketHaggle','formatMixedLine','formatMixedPlan',
+        'listGrants','setGroupAccess','registerTradeAccess','wulinyuanStatus','formatTradeList'].includes(context.fn)
       if (context.whole && string(n) && !n.text) return
       const entry = template(n, sf, context)
       if (!entry) return
@@ -512,9 +551,10 @@ function scanTs(file, source) {
       if (section === '行情回复' && reply && ['lines', 'saved', 'notice'].includes(id)) collect(n.initializer, id === 'saved' ? '保存设置' : title)
       if (fn === 'summary' && ['cityOverrides','roleDefault','roleOverrides','goodsDefault','goodsOverrides','bonusLimit'].includes(id)) collect(n.initializer, title)
       if (fn === 'profilePage' && ['teaState','detailValue','body'].includes(id)) collect(n.initializer, title)
-      if (fn === 'listGrants' && id === 'listName') collect(n.initializer, title)
+      if (fn === 'listGrants' && ['listName', 'grantList'].includes(id)) collect(n.initializer, title)
       if (fn === 'wulinyuanStatus' && ['mode', 'state', 'buyTime', 'refresh', 'reminder', 'temporary'].includes(id)) collect(n.initializer, title)
       if (fn === 'marketDetails' && ['cityLabel', 'roleLabel', 'haggle'].includes(id)) collect(n.initializer, title)
+      if (fn === 'formatMixedPlan' && ['mixedTitle', 'priority'].includes(id)) collect(n.initializer, title)
       if (fn === 'formatPlan' && id === 'prefix') collect(n.initializer, '行情标题前缀')
       if (fn === 'formatPlan' && id === 'line' && ts.isArrowFunction(n.initializer)) collect(n.initializer.body, '武林源跨币利润')
       if (fn === 'formatEstimate' && id === 'money') collect(n.initializer, '武林源跨币试算')
@@ -535,7 +575,8 @@ function scanTs(file, source) {
     }
     if (ts.isCallExpression(n)) {
       const call = n.expression.getText(sf)
-      if (fn === 'query' && call === 'market.output') collect(n.arguments[0], title)
+      if (fn === 'listGrants' && call === 'visible.map') collect(n.arguments[0], title)
+      if (fn === 'query' && (call === 'market.output' || call === 'examples')) collect(n.arguments[0], title)
       if (fn === 'relatedRoles' && call === 'links.add') collect(n.arguments[0], title)
       if (fn === 'formatTradeList' && call === 'missing.push') collect(n.arguments[0], '商品解锁条件')
       if (columba && call === 'notes.add') collect(n.arguments[0], '科伦巴设置转换')

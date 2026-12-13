@@ -214,6 +214,22 @@ test('exclude and restore operate on stations and query overrides remain optiona
   for (const args of ['7港 港', '1书 2书', '11书', '不存在']) assert.throws(() => query(args))
 })
 
+test('交子和修武区分优先级数字与用书上限，重复参数或试图改站时拒绝查询', () => {
+  for (const name of ['交子', '修武']) {
+    for (const prefix of ['我的', '我的详细']) {
+      const command = prefix + name
+      assert.deepEqual(query('0书', command), { mixed: { name, mode: '1' }, maxRestock: 0 })
+      for (const mode of ['0', '1', '2']) {
+        const expected = { mixed: { name, mode }, maxRestock: 10 }
+        assert.deepEqual(query('10书', command + mode), expected)
+        assert.deepEqual(query(mode + ' 10书', command), expected)
+      }
+      for (const args of ['0 1', '3', '7港', '11书', '1书 2书']) assert.throws(() => query(args, command))
+      assert.throws(() => query('2', command + '0'))
+    }
+  }
+})
+
 test('武林源和武林都可指定起点、排除恢复和修改乘员，导入的商品任务与声望分别保存', () => {
   for (const city of ['武林源', '武林']) {
     assert.deepEqual(query('从' + city + '出发 2书'), { from: '武林源', maxRestock: 2 })

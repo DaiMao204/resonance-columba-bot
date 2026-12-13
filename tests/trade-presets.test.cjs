@@ -8,7 +8,7 @@ const source = buildSync({
     contents: `
       export { tradePresets } from './tools/trade-profile/presets'
       export { encodeTradeCode, decodeTradeCode } from './src/utils/trade-code'
-      export { planPersonalRoutes, planPublicRoutes } from './src/utils/personal-route'
+      export { planPersonalRoutes, planPersonalMixedPairs, planPublicRoutes } from './src/utils/personal-route'
       export { BotConfig, BotConfigSteam, BotConfigNoReturnBargainSteam } from './src/interfaces/player-config'
       export { createTradeProfile, isTradeGoodUnlocked, tradeCities, tradeCityMaster, tradeGoods } from './src/interfaces/trade-profile'
       export { PRODUCT_UNLOCK_CONDITIONS } from './src/data/products'
@@ -196,10 +196,11 @@ test('公共榜和无海榜的每档路线、装货、利润、疲劳和抬砍�
 test('开市时毕业预设与公共、无海榜混排结果一致，三套预设都能跑武林源，也都能排除', () => {
   const prices = basePrices()
   const crossPrices = basePrices(true)
-  const { standard, noCape } = planPublicRoutes(prices, crossPrices)
+  const { standard, noCape, mixed } = planPublicRoutes(prices, crossPrices)
   const p = decodeTradeCode(encodeTradeCode(graduate))
   assert.ok(standard.bestByRestock.some(route => route?.mixed))
   assert.ok(noCape.bestByRestock.some(route => route?.mixed))
+  assert.deepEqual(entry.exports.planPersonalMixedPairs(prices, p, crossPrices), mixed)
   assert.deepEqual(standard, planPersonalRoutes(prices, p, { crossPrices }))
   assert.deepEqual(noCape, planPersonalRoutes(prices, { ...p, excluded: ['海角城', '汇流塔'] }, { crossPrices }))
   const options = { from: '武林源', crossPrices }

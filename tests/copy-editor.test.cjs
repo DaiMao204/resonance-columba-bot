@@ -39,12 +39,24 @@ test('每处文案都有归属，同一指令内不重复，共用分支跨文�
   }
   check('跑商配置', '填写配置','管理员代改','无配置页','读取档案失败','权限与异常')
   check('跑商导入', '导入说明','导入预览','确认导入','档案摘要','保存后试算','档案码校验','无数据与缓存')
-  check('跑商权限', '权限用法','查询结果','授权结果','撤销结果','名单与翻页')
+  check('跑商权限', '权限用法','查询结果','授权结果','撤销结果','全群授权','全群撤销','全群查询','名单与翻页')
+  check('跑商授权', '授权结果','全群授权')
+  check('跑商撤销', '撤销结果','全群撤销')
   check('跑商设置', '不带参数时的帮助','保存设置','参数有误','保存后试算')
   check('我的详细行情', '详细行情正文','路线格式','权限与异常','无数据与缓存','极简群提示')
   check('详细行情', '详细行情正文','路线格式','极简群提示','Steam')
   for (const name of ['当前行情', '详细行情', '无海行情', '我的行情', '我的详细行情']) check(name, '跨币利润')
   for (const name of ['交子', '修武']) check(name, '抬砍方式')
+  const mixedLine = page('交子').find(r => r.title === '武林源路线明细')
+  assert.ok(mixedLine)
+  for (const name of ['我的交子', '我的修武', '我的详细交子', '我的详细修武']) {
+    check(name, '路线明细', '抬砍方式', '未建档', '权限与异常', '无数据与缓存', '没有可用路线', '参数有误')
+    if (name.includes('详细')) check(name, '详细行情正文', '极简群提示')
+    else check(name, '首选路线')
+    assert.ok(page(name).includes(mixedLine))
+    assert.ok(!page(name).some(r => r.title === '普通路线'))
+    assert.equal(page(name).some(r => r.title === '修格里城已排除'), name.endsWith('修武'))
+  }
   for (const name of wulinyuanCommands) check(name, '开市状态', '权限与异常')
   for (const name of ['时价', '买价', '详价']) assert.ok(page(name).some(row => row.title === '武林源商品买价'))
   assert.ok(page('跑商导入').some(row => row.title === '武林源跨币试算'))
@@ -58,6 +70,40 @@ test('每处文案都有归属，同一指令内不重复，共用分支跨文�
   assert.ok(page('当前行情').includes(common))
   assert.ok(page('详细行情').includes(common))
   assert.ok(!page('跑商重置').includes(common))
+})
+
+test('全群操作与单人授权分别编辑，改写后保留指令分组和查询入口', async t => {
+  const { store, dir, read } = fixture(t)
+  const file = 'src/trade-access.ts'
+  const before = read(file)
+  const { version, entries } = store.list()
+  const byTitle = title => entries.find(row => row.file === file && row.title === title)
+  const names = title => byTitle(title).groups.map(g => g.name)
+  assert.deepEqual(names('群列表 · 全群标记'), ['跑商权限'])
+  assert.deepEqual(names('已在例外名单'), ['跑商权限'])
+  assert.deepEqual(names('单独授权与例外名单'), ['跑商权限','跑商名单'])
+  assert.deepEqual(byTitle('单独授权与例外名单').locks, ['{单独授权名单}','{例外名单}'])
+  assert.deepEqual(names('全群开启时单独禁用'), ['跑商权限','跑商撤销'])
+  assert.deepEqual(names('全群开启时单独授权'), ['跑商权限','跑商授权'])
+  const changes = []
+  for (const op of ['授权', '撤销', '查询']) {
+    const rows = entries.filter(row => row.groups.some(g => g.scene === '全群' + op))
+    assert.ok(rows.length)
+    for (const row of rows) {
+      assert.deepEqual(row.groups.map(g => g.name), op === '查询' ? ['跑商权限'] : ['跑商权限', '跑商' + op])
+      assert.equal(row.file, file)
+      assert.doesNotMatch(row.text, /动态内容/)
+      changes.push({ id:row.id, text:'OK ' + row.locks.join('、') })
+    }
+  }
+  await store.write({ version, changes })
+  const reopened = createStore(dir)
+  const saved = reopened.list()
+  const layout = row => [row.id, row.title, row.groups, row.locks]
+  assert.deepEqual(saved.entries.map(layout), entries.map(layout))
+  assert.deepEqual(saved.entries.map(r => r.text), entries.map(r => changes.find(c => c.id === r.id)?.text ?? r.text))
+  assert.equal((await reopened.write(saved,true)).version, version)
+  assert.equal(read(file), before)
 })
 
 test('武林源管理的四条指令共用回复，保存后重新打开仍能定位到原指令并撤销', async t => {
@@ -402,6 +448,27 @@ test('浏览器的帮助页、档案摘要和详情各用一个编辑框，切�
     assert.match(await preview(), /往返/)
     assert.doesNotMatch(await preview(), /详细行情/)
   }
+  for (const name of ['交子', '修武']) {
+    await search('我的' + name + '2')
+    assert.equal(await page.$eval('#title', n => n.textContent), '我的' + name)
+    assert.match(await preview(), /^自身.*铁盟币优先[\s\S]+往返 武林源/)
+    assert.ok((await preview()).includes('我的详细' + name + '2'))
+    await search('我的详细' + name + '0')
+    assert.match(await preview(), /^自身.*总和优先.*600货仓[\s\S]+往返 武林源/)
+    if (name === '修武') assert.match(await preview(), /修格里城 往返 武林源/)
+  }
+  for (const command of ['跑商授权 全群', '跑商撤销 全群', '跑商权限 查询 全群']) {
+    await search(command)
+    assert.equal(await page.$eval('#title', n => n.textContent), command.split(' ')[0])
+    assert.equal(await page.$eval('#incoming', n => n.textContent), command)
+    assert.match(await preview(), /全群/)
+  }
+  await search('跑商名单')
+  await choose('名单与翻页',byTitle('名单 · 全群未开启'))
+  assert.match(await preview(), /未开启全群授权[\s\S]+单独授权：123456789[\s\S]+例外（已禁用）：345678901/)
+  await search('跑商权限')
+  await choose('名单与翻页',byTitle('群列表 · 全群标记'))
+  assert.match(await preview(), /（全群）[\s\S]+跑商权限 群列表 2/)
   await search('跑商帮助')
   await choose('帮助目录',byTitle('无配置页目录'))
   assert.doesNotMatch(await preview(), /填表/)

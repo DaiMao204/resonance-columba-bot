@@ -52,7 +52,7 @@ test('safe sinks do not include routing keys, identity, aliases, CSS, logs, or o
   // 配置回复和帮助页允许单行示例，实际命令数组和分支条件仍不可编辑。
   const visible = rows.flat().filter(row => !row.page && !['setupMessage','missingProfileMessage'].includes(row.fn)).map(row => row.text)
   for (const key of ['7港', '七号自由港', '全城', '跑商配置', '跑商名单', '跑商设置 仓600', '新手建档',
-    '授权', '撤销', '确认', '跑商导入 ', 'R1.', '跑商档案字典标识冲突', '个人行情操作失败 (%s)',
+    '授权', '撤销', '查询', '全群', '群列表', '确认', '跑商导入 ', 'R1.', '跑商档案字典标识冲突', '个人行情操作失败 (%s)',
     '武林源状态', '武林源开启', '武林源关闭', '武林源自动', '武林源模式切换失败', '开关值无效']) {
     assert.ok(!visible.includes(key), key)
   }

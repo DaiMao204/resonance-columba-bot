@@ -90,25 +90,22 @@ test('已获群授权的普通玩家也不能用前置 @ 代操作', async t => 
   const before = await profiles()
   for (const type of [TEXT, DIRECT]) {
     for (const parts of targetedEdits(901)) {
-      assert.match(await send(player, type, ...parts), /只有跑商管理员/, parts.join(''))
+      assert.match(await send(player, type, ...parts), /只有(?:跑商)?管理员能指定其他玩家/, parts.join(''))
       assert.deepEqual(await profiles(), before)
       assert.deepEqual(await grants(), [{ groupId: group, uid: player }])
     }
   }
 })
 
-test('裸 QQ 号、非前置 @、无效或重复的目标均不改档，正常的货量与编号仍可保存', async t => {
+test('裸 QQ 号、非前置 @、无效或重复的目标均不改档，正常的仓容和用书数仍可保存', async t => {
   const { send, profiles, grants } = await setup(t)
   await send(admin, TEXT, '跑商设置 仓 9999 3书')
-  await send(admin, TEXT, '跑商货量 修格里 红茶 9999')
-  await send(admin, TEXT, '跑商解锁 7港 7 8 -9')
   const before = await profiles()
   assert.equal(before.length, 1)
   assert.equal(before[0].uid, admin)
   const saved = JSON.parse(before[0].settings)
   assert.equal(saved.maxLot, 9999)
-  assert.equal(saved.buyLots['修格里城/红茶'], 9999)
-  assert.equal(Object.keys(saved.unlocked).length, 3)
+  assert.equal(saved.maxRestock, 3)
   const invalidEdits = [
     [target + ' 跑商设置 仓800'],
     ['跑商设置 仓800 ' + target],
@@ -141,13 +138,29 @@ test('裸 QQ 号、非前置 @、无效或重复的目标均不改档，正常�
   assert.deepEqual(await grants(), [])
 })
 
-test('代改货量、解锁、共振和投资时只变更指定玩家，QQ 号不写入档案码', async t => {
+test('管理员在群聊和私聊均不能通过旧指令或跑商设置代改商品和投资货量', async t => {
+  const { send, profiles } = await setup(t)
+  assert.match(await send(admin, TEXT, '@' + target + ' 跑商设置 仓710'), /已保存/)
+  const before = await profiles()
+  for (const type of [TEXT, DIRECT]) {
+    for (const parts of [
+      [h.at(botId), ' ', h.at(target), ' 跑商投资 修格里 发动机5'],
+      [h.at(target), '跑商解锁 7港 7 8 -9'],
+      ['@' + target + ' 跑商货量 修格里 红茶 9999'],
+    ]) {
+      assert.equal(await send(admin, type, ...parts), '', parts.join(''))
+    }
+    for (const setting of ['全商品解锁', '默认商品', '加购3%', '全局加购10%', '全交易所进货量提升15%']) {
+      assert.doesNotMatch(await send(admin, type, h.at(target), ' 跑商设置 仓999 ' + setting), /已保存/)
+    }
+    assert.deepEqual(await profiles(), before)
+  }
+})
+
+test('代改共振和排除站点时只变更指定玩家，QQ 号不写入档案码', async t => {
   const { send, profiles } = await setup(t)
   for (const parts of [
     ['@' + target + ' 跑商共振 朱利安3'],
-    [h.at(botId), ' ', h.at(target), ' 跑商投资 修格里 发动机5'],
-    [h.at(target), '跑商解锁 7港 7 8 -9'],
-    ['@' + target + ' 跑商货量 修格里 红茶 9999'],
     [h.at(target), ' 跑商排除 海角'],
   ]) {
     assert.match(await send(admin, TEXT, ...parts), /已保存/, parts.join(''))
@@ -157,9 +170,6 @@ test('代改货量、解锁、共振和投资时只变更指定玩家，QQ 号�
   assert.equal(rows[0].uid, target)
   const data = JSON.parse(rows[0].settings)
   assert.deepEqual(data.roles, { 朱利安: 3 })
-  assert.equal(data.investments['修格里城/发动机'], 5)
-  assert.equal(data.buyLots['修格里城/红茶'], 9999)
-  assert.equal(Object.keys(data.unlocked).length, 3)
   assert.deepEqual(data.excluded, ['海角城'])
   const link = (await send(admin, TEXT, h.at(target), ' 跑商配置')).split('\n')[1]
   const exported = await send(admin, DIRECT, '@' + target + ' 跑商导出')
@@ -167,14 +177,15 @@ test('代改货量、解锁、共振和投资时只变更指定玩家，QQ 号�
   assert.equal(new URL(link).hash, '#profile=' + exported.split(' ')[1])
 })
 
-test('管理员可直接照发商品列表、帮助和报错中的前置 @ 示例', async t => {
+test('管理员代查商品只显示档案信息，其他帮助和报错保留可照发的前置 @ 示例', async t => {
   const { send, profiles } = await setup(t)
   const prefix = '@' + target + ' '
   const list = await send(admin, TEXT, h.at(target), ' 跑商商品 7港')
-  assert.ok(list.includes('「' + prefix + '跑商解锁 七号自由港 7 8 -9」'))
+  assert.match(list, /桦石发财树 · 未解锁/)
+  assert.doesNotMatch(list, /跑商解锁|跑商投资|跑商货量/)
   const help = await send(admin, DIRECT, prefix + '跑商设置')
   assert.ok(help.includes('\n' + prefix + '跑商设置 仓600 全城10 7港20 3书'))
-  assert.ok(help.includes('「' + prefix + '跑商设置 仓850」'))
+  assert.ok(help.includes('\n' + prefix + '跑商设置 贸易60 砍15 抬20'))
   const error = await send(admin, TEXT, prefix + '跑商共振 不存在')
   assert.ok(error.includes('「' + prefix + '跑商共振 朱利安3」'))
   assert.deepEqual(await profiles(), [])

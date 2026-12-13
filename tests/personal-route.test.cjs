@@ -7,6 +7,8 @@ const source = buildSync({
   stdin: {
     contents: `
       export * from './utils/personal-route'
+      export * from './utils/trade-haggle'
+      export * from './utils/mixed-route'
       export * from './interfaces/trade-profile'
       export { calculateOneGraphBuyCombinations } from './utils/route-page-utils'
       export { BotConfig } from './interfaces/player-config'
@@ -240,15 +242,81 @@ test('行情不全、亏损、异常数字及武林源都不产生普通往返�
   assert.deepEqual(plan(prices, profile({ allUnlocked: true })).routes, [])
 })
 
-test('国服普通双城的 82 名乘员按实际跑商效果分档，原始等级向下匹配', () => {
-  // 以图鉴 80900001 的 UnitFactory.homeSkillList 和 20 个交易站的在售品交叉核对。
+test('武林源按单价折算交子，整批税额取整，卖出只对正差价收税，反向出发不改变得分', () => {
+  const prices = { 红茶: offer(city, '武林源', 101, 411), 杭白菊: offer('武林源', city, 109, 310) }
+  const run = (patch, from = city) => plan(prices, profile({ defaultPrestige: 0, maxLot: 3, ...patch }), { from, crossPrices: prices }).routes[0]
+  const r = run({})
+  // 3 件红茶的成本 303 + 30，交子收入 21×3 - round((21-5)×3×15%)。
+  assert.deepEqual([r.go.cost, r.go.income], [333, 56])
+  // 杭白菊按 5 交子买入，卖回修格里城的成本基准仍为 109 铁盟币。
+  assert.deepEqual([r.back.cost, r.back.income], [17, 870])
+  assert.deepEqual(r.mixed, { jiaozi: 39, tiemeng: 537, jiaoziScore: 7, tiemengScore: 4 })
+  assert.equal(r.profit, 39 * 20 + 537)
+  assert.equal(r.fatigue, 120)
+  assert.equal(r.score, 11)
+  const reverse = run({}, '武林源')
+  assert.deepEqual([reverse.go, reverse.back, reverse.mixed], [r.back, r.go, r.mixed])
+  assert.equal(run({ roles: { 波克士: 1 } }).fatigue, 118)
+  assert.equal(run({ redTea: true }).go.cost, 333)
+  assert.equal(run({ excluded: ['武林源'] }), undefined)
+  assert.equal(run({ excluded: [city] }, '武林源'), undefined)
+})
+
+test('单程可以折亏，整趟必须两种货币都严格盈利，交子取整后持平也剔除', () => {
+  const run = sell => {
+    const prices = { 红茶: offer(city, '武林源', 500, sell), 杭白菊: offer('武林源', city, 200, 1100) }
+    return plan(prices, profile({ maxLot: 1, defaultPrestige: 0 }), { crossPrices: prices }).routes[0]
+  }
+  const r = run(410)
+  assert.ok(r.go.profit < 0)
+  assert.deepEqual([r.go.income, r.back.cost, r.mixed.jiaozi, r.mixed.tiemeng], [21, 12, 9, 460])
+  assert.equal(run(249), undefined)
+})
+
+test('武林源声望只增加议价次数与商品解锁，买量、税率和成功率不随等级增加', () => {
+  const { haggleRules } = bundle.exports
+  const prices = { 红茶: offer(city, '武林源', 100, 3000), 杭白菊: offer('武林源', city, 400, 2000) }
+  const run = patch => plan(prices, profile({ defaultPrestige: 0, ...patch }), { crossPrices: prices }).routes[0]
+  const high = { prestige: { 武林源: 20 } }
+  assert.deepEqual(run(high), run({}))
+  for (const side of ['buy', 'sell']) {
+    assert.equal(haggleRules(profile(high), '武林源')[side].attempts, 5)
+    const low = haggleRules(profile({ defaultPrestige: 0 }), '武林源')[side]
+    assert.equal(low.attempts, 2)
+    assert.equal(haggleRules(profile(high), '武林源')[side].rateBonus, low.rateBonus)
+  }
+  const base = run({}).back
+  assert.equal(base.usedLot, 45)
+  assert.equal(run({ globalBonus: 56 }).back.usedLot, 45)
+  assert.equal(run({ roles: { 蓝鹊儿: 1 } }).back.usedLot, 54)
+  assert.equal(run({ roles: { 蓝鹊儿: 5 } }).back.usedLot, 59)
+  assert.equal(run({ wulinyuan: { tax: 20 } }).back.cost, 945)
+  assert.equal(run({ wulinyuan: { bonus: 8, class3: 10, class2: 20 } }).back.usedLot, 94)
+  assert.equal(run({ wulinyuan: { bonus: 8, class3: 10 }, buyLots: { '武林源/杭白菊': 15 } }).back.usedLot, 15)
+})
+
+test('两种龙井先叠加当地基础量再算任务分类与单品投资，声望和任务任一不足不进货', () => {
+  for (const [name, amount] of [['龙井茶', 45], ['明前龙井', 23]]) {
+    const key = '武林源/' + name
+    const prices = { 红茶: offer(city, '武林源', 100, 3000), [name]: offer('武林源', city, 400, 2000) }
+    const run = patch => plan(prices, profile({
+      unlocked: { [key]: true }, investments: { [key]: 10 }, wulinyuan: { longjing: 9, mingqian: 6, class3: 10 }, ...patch,
+    }), { crossPrices: prices }).routes[0]
+    assert.equal(run({}).back.usedLot, amount)
+    assert.equal(run({ unlocked: {} }), undefined)
+    if (name === '龙井茶') assert.equal(run({ prestige: { 武林源: 6 } }), undefined)
+  }
+})
+
+test('国服 84 名乘员按实际跑商效果分档，原始等级向下匹配', () => {
+  // 以图鉴 80900001 的 UnitFactory.homeSkillList 和 21 个交易站的在售品交叉核对。
   const groups = [
     [[0, 1], '星花 斯洛卡伊 陈书闲 波克士 苍叶 那由他 宵月'],
-    [[0, 4], '雷火 艾略特 静流 多萝西·瑰晨 山岚 海因里希 伊索斯 帕拉笛 金子小姐 莱卡吉亚 朵拉弥丝 伊洛娜·暮光 阿尔喀娜 跳鼠'],
+    [[0, 4], '雷火 艾略特 静流 多萝西·瑰晨 山岚 海因里希 伊索斯 帕拉笛 金子小姐 莱卡吉亚 朵拉弥丝 伊洛娜·暮光 阿尔喀娜 跳鼠 美琪'],
     [[0, 1, 4], '朱利安 狮鬃 卡莲'],
     [[0, 1, 5], '魇 伊尔 夏尔 静流·逐夏 佩罗塔 无名 涟 克洛伊 伊卡菈 梅贝尔 海伦娜 切茜娅 时萝 拉妲 夏娜 迪妮莎 菲妮娅·烁梦 朱月 爱丽丝 索玛 冯·里奈 薇尔岚'],
     [[0, 4, 5], '塞西尔 多萝西 菲妮娅 瓦伦汀 甘雅 妮蔻拉 卡洛琳 罗洁尔·定格 爱弥儿 夏洛蒂 瑞瓦'],
-    [[0, 1, 4, 5], '叶珏 隼 雅莱 罗洁尔 马吉拉·星仪 真咲 伊利亚德 沃斯托克 露比 婕丝&西蒙 黛丝莉 闻笙 奈弥 苔妮 乌刹娜 安菲娅 嘉尔 卡塔斯 约书亚 马吉拉 莉薇娅 霖 伊洛娜 赫卡蒂 蒂丝塔尔'],
+    [[0, 1, 4, 5], '叶珏 隼 雅莱 罗洁尔 马吉拉·星仪 真咲 伊利亚德 沃斯托克 露比 婕丝&西蒙 黛丝莉 闻笙 奈弥 苔妮 乌刹娜 安菲娅 嘉尔 卡塔斯 约书亚 马吉拉 莉薇娅 霖 伊洛娜 赫卡蒂 蒂丝塔尔 蓝鹊儿'],
   ]
   const expected = Object.fromEntries(groups.flatMap(([tiers, names]) => names.split(' ').map(name => [name, tiers])))
   assert.deepEqual(tradeRoleTiers, expected)

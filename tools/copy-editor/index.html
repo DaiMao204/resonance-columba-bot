@@ -23,35 +23,29 @@
   <aside>
     <div class="filters">
       <label class="search"><span aria-hidden="true"></span><input type="search" aria-label="搜索文案" id="search" placeholder="粘贴 QQ 回复，或搜指令、场景"></label>
-      <select id="section" aria-label="按模块筛选"><option value="">所有模块</option></select>
+      <select id="section" aria-label="按模块筛选"><option value="">全部指令和页面</option></select>
       <div class="count"><span id="total"></span><label><input type="checkbox" id="changed"> 只看改过的</label></div>
     </div>
-    <nav id="list" aria-label="文案列表"></nav>
+    <nav id="list" aria-label="指令和页面"></nav>
   </aside>
   <section class="area" id="detail" hidden>
     <div class="heading">
-      <div><span id="group"></span><h2 id="title"></h2></div>
-      <button id="revert" disabled>还原本条</button>
+      <div><span id="group"></span><h2 id="title"></h2><small id="aliases"></small></div>
+      <div class="actions"><select id="jump" aria-label="跳到回复场景"></select><button id="revertGroup" disabled>还原本页</button></div>
     </div>
     <div class="work">
-      <div class="write">
-        <div class="row"><label for="content">编辑文字</label><span id="length"></span></div>
-        <textarea id="content" rows="8" maxlength="4096" spellcheck="false"></textarea>
-        <div class="locks" id="locks"></div>
-        <div id="issue" role="alert" hidden></div>
-        <details><summary>查看保存前的原文</summary><div id="before"></div></details>
-      </div>
+      <div class="write" id="fields" aria-label="集中编辑"></div>
       <div class="read">
         <div class="row"><b id="type">QQ 消息预览</b><small id="sample"></small></div>
         <div class="chat">
           <div class="incoming" id="incoming" hidden></div>
           <div class="answer"><span class="avatar" aria-hidden="true">科</span><div class="message"><small id="speaker">科伦巴商会</small><div id="bubble"></div></div></div>
         </div>
+        <div id="shared" hidden></div>
+        <div class="locks" id="locks"></div>
+        <details><summary>查看保存前的原文</summary><div id="before"></div><small id="file"></small></details>
+        <p id="scope"></p>
       </div>
-    </div>
-    <div class="bottom">
-      <small id="file"></small>
-      <p id="scope">只改本地源文件。构建并更新插件后，机器人才能用上新文案。</p>
     </div>
   </section>
   <section class="empty" id="empty" hidden>没找到匹配的文案。试试短一点的关键词。</section>

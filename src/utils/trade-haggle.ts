@@ -1,5 +1,5 @@
 import { haggleBonuses } from '../data/trade-haggle-skills'
-import { tradeStationPrestige, type TradeProfile } from '../interfaces/trade-profile'
+import { tradeStationPrestige, wulinyuan, type TradeProfile } from '../interfaces/trade-profile'
 
 // 国服 ConfigFactory 99900016、99900062。幅度以千分数存储，概率加成以百分点存储。
 export const haggleCost = 8
@@ -8,6 +8,8 @@ const baseRates = [67, 57, 47]
 
 export function haggleRules(p: TradeProfile, city: string, bonus = haggleBonuses(p)) {
   const prestige = tradeStationPrestige(p, city)
+  // HomeStationFactory 83000046 的声望会增加议价次数，但不增加成功率。
+  const rate = city === wulinyuan ? 0 : prestige / 2
   const common = {
     firstRate: bonus.firstRate, afterFailRate: bonus.afterFailRate,
     failureCost: haggleCost - bonus.failDiscount,
@@ -16,12 +18,12 @@ export function haggleRules(p: TradeProfile, city: string, bonus = haggleBonuses
     buy: {
       ...common, target: Math.round(p.bargainPercent * 10), step: 30 + p.tradeLevel + bonus.buyStep,
       attempts: 2 + [2, 5, 9].filter(n => prestige >= n).length + bonus.buyCount,
-      rateBonus: prestige / 2 + bonus.buyRate,
+      rateBonus: rate + bonus.buyRate,
     },
     sell: {
       ...common, target: Math.round(p.raisePercent * 10), step: 20 + p.tradeLevel + bonus.sellStep,
       attempts: 2 + [3, 6, 10].filter(n => prestige >= n).length + bonus.sellCount,
-      rateBonus: prestige / 2 + bonus.sellRate,
+      rateBonus: rate + bonus.sellRate,
     },
   }
 }

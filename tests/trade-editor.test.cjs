@@ -48,6 +48,9 @@ test('Maa imports only recognized account fields and never applies remaining inv
   assert.deepEqual(p.prestige, { 七号自由港: 15, 修格里城: 12, 曼德矿场: 0 })
   assert.deepEqual(p.roles, { 时萝: 4, 波克士: 0, 阿知波: 5 })
   assert.deepEqual(p.excluded, ['塔图站'])
+  const manual = account()
+  manual.planner.exclude_cities = ['武林源']
+  assert.deepEqual(readMaaAccount(JSON.stringify(manual)).profile.excluded, ['塔图站', '武林源'])
   assert.deepEqual(p.unlocked, {
     '修格里城/弹丸加速装置': false, '铁盟哨站/弹丸加速装置': true,
   })
@@ -55,6 +58,21 @@ test('Maa imports only recognized account fields and never applies remaining inv
   assert.deepEqual(data.suggestions, { '修格里城/红茶': 121 })
   assert.deepEqual(p.buyLots, {})
   assert.deepEqual(decodeTradeCode(encodeTradeCode(p)), p)
+})
+
+test('Maa 的武林源扫描能回填声望、乘员和任务，库存仅供参考，未扫描不视为排除', () => {
+  const trade = {
+    unknown_cities: ['武林源'], prestige_by_city: { 武林源: 7 }, role_resonance: { 蓝鹊儿: 5 },
+    product_status_by_city: { 武林源: { 龙井茶: 'normal', 明前龙井: 'locked', 家用机器人: 'locked' } },
+    city_tax_rate_by_city: { 武林源: 0.09 }, product_buy_lot_by_city: { 武林源: { 龙井茶: 17 } },
+  }
+  const { profile, suggestions } = readMaaAccount(JSON.stringify({ version: 1, trade }))
+  assert.deepEqual(profile.excluded, [])
+  assert.deepEqual(profile.prestige, { 武林源: 7 })
+  assert.deepEqual(profile.roles, { 蓝鹊儿: 5 })
+  assert.deepEqual(profile.unlocked, { '武林源/龙井茶': true, '武林源/明前龙井': false })
+  assert.deepEqual(profile.buyLots, {})
+  assert.deepEqual(suggestions, { '武林源/龙井茶': 17 })
 })
 
 test('Maa 仅记录有门槛的商品解锁状态，常驻商品仍可提供参考货量', () => {
@@ -103,7 +121,9 @@ test('offline page embeds only current editor data and scripts', async () => {
   assert.ok(page === await renderPage(), 'Run node tools/trade-profile/build.cjs to refresh the offline page')
   assert.match(page, /default-src 'none'/)
   assert.doesNotMatch(page, /<script src|https?:\/\/|sellPrices|buyPrices/)
-  assert.match(page, /勾选后默认所有商品均解锁。不勾选按照具体配置读取/)
+  assert.match(page, /勾选后默认全解锁，单独设置优先，仍需满足声望要求/)
+  assert.match(page, /跑商导出.*回复的整条指令.*群内导出会公开设置/)
+  assert.doesNotMatch(page, /跑商导出 确认/)
   assert.doesNotMatch(page, /还没买货、没用书时|沿用公共设置|沿用机器人的公共/)
 })
 
@@ -272,7 +292,7 @@ if (executablePath) test('商品只显示实际解锁状态，全选和取消还
   assert.equal(await page.$eval('#countItems', n => n.textContent), '0 项')
   assert.equal(await page.$eval('#globalBonus', n => n.max), '56')
   assert.ok(await page.$$eval('#items .always-open', nodes => nodes.every(n => n.textContent === '已解锁' && !n.parentElement.querySelector('select'))))
-  assert.ok(await page.$$eval('#items select', nodes => nodes.length === 54 && nodes.every(n =>
+  assert.ok(await page.$$eval('#items select', nodes => nodes.length === 56 && nodes.every(n =>
     n.value === '0' && Array.from(n.options, o => o.text).join('/') === '未解锁/已解锁')))
   assert.ok(await page.$$eval('#items input', nodes => nodes.every(n => n.placeholder !== '默认')))
   assert.deepEqual((await exported()).unlocked, {})
@@ -316,7 +336,7 @@ if (executablePath) test('乘员只展示本人的有效档位，原等级和未
   const choices = await page.$$eval('#roles select', nodes => Object.fromEntries(nodes.map(n => [
     n.dataset.name, { value: n.value, options: Array.from(n.options, o => o.value) },
   ])))
-  assert.equal(Object.keys(choices).length, 82)
+  assert.equal(Object.keys(choices).length, 84)
   assert.deepEqual(choices.卡塔斯, { value: '', options: ['', '0', '1', '4', '5'] })
   assert.deepEqual(choices.奈弥, { value: '', options: ['', '0', '1', '4', '5'] })
   assert.deepEqual(choices.卡莲, { value: '', options: ['', '0', '1', '4'] })
@@ -327,7 +347,9 @@ if (executablePath) test('乘员只展示本人的有效档位，原等级和未
   assert.deepEqual(choices.梅贝尔, { value: '1', options: ['', '0', '1', '5'] })
   assert.deepEqual(choices['多萝西·瑰晨'], { value: '4', options: ['', '0', '4'] })
   assert.deepEqual(choices.露比, { value: '', options: ['', '0', '1', '4', '5'] })
-  for (const name of ['瑞秋', '阿知波', '美琪', '蓝鹊儿']) assert.ok(!choices[name])
+  assert.deepEqual(choices.美琪, { value: '', options: ['', '0', '4'] })
+  assert.deepEqual(choices.蓝鹊儿, { value: '', options: ['', '0', '1', '4', '5'] })
+  for (const name of ['瑞秋', '阿知波']) assert.ok(!choices[name])
   assert.equal(await page.$eval('#countRoles', n => n.textContent), '6 人')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   const exported = async () => {
@@ -390,14 +412,16 @@ if (executablePath) test('快速预设即点即用，支持切换、撤销、手
     assert.equal(await page.$eval('#globalBonus', node => node.value), '25')
     assert.ok(await page.$eval('#globalBonus', node => !!node.closest('details').querySelector('#station')))
     const middle = '[data-preset="regular"]'
-    assert.equal(await page.$eval(middle, n => n.querySelector('small').textContent), '600 仓 · 10 站')
+    assert.equal(await page.$eval(middle, n => n.querySelector('small').textContent), '600 仓\n10 个常驻站')
+    assert.match(await page.$eval('#presets', n => n.textContent), /武林源.*跨币/)
     assert.equal(await page.$('#presets [aria-pressed=true]'), null)
     for (const [name, preset] of Object.entries(tradePresets)) {
       await page.click('[data-preset="' + name + '"]')
       assert.equal(await page.$eval('#presets [aria-pressed=true]', n => n.dataset.preset), name)
       assert.equal(await page.$eval('#presets p:not([hidden])', n => n.dataset.for), name)
       assert.equal(await page.$eval('#books', n => n.textContent), preset.maxRestock + ' 本')
-      assert.equal(await page.$eval('#countCities', n => n.textContent), (20 - preset.excluded.length) + ' / 20')
+      assert.equal(await page.$eval('#countCities', n => n.textContent), (21 - preset.excluded.length) + ' / 21')
+      assert.equal(await page.$eval('[data-city="武林源"]', n => n.checked), true)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert.deepEqual(await exported(), preset)
     }
@@ -430,14 +454,21 @@ if (executablePath) test('快速预设即点即用，支持切换、撤销、手
     rows: document.querySelectorAll('#items .item').length,
   }))
   assert.deepEqual(controls.keys.sort(), [...tradeUnlockGoods].sort())
-  assert.equal(controls.permanent, 124)
-  assert.equal(controls.rows, 178)
+  assert.equal(controls.permanent, 130)
+  assert.equal(controls.rows, 189)
   await page.$eval('#maxLot', node => {
     node.value = '275'
     node.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await page.evaluate(() => {
     document.querySelector('[data-city="铁盟哨站"]').click()
+    document.querySelector('[data-city="武林源"]').click()
+    document.querySelector('[data-field="prestige"][data-name="武林源"]').value = '5'
+    document.querySelector('[data-field="unlocked"][data-name="武林源/龙井茶"]').value = '1'
+    document.querySelector('[data-field="buyLots"][data-name="武林源/龙井茶"]').value = '25'
+    document.querySelector('#wu-tax').value = '7'
+    document.querySelector('#wu-class3').value = '5'
+    document.querySelector('#wu-mingqian').value = '4'
     document.querySelector('[data-field="unlocked"][data-name="修格里城/发动机"]').value = '1'
     document.querySelector('[data-field="investments"][data-name="修格里城/红茶"]').value = '4'
     document.querySelector('[data-field="buyLots"][data-name="修格里城/红茶"]').value = '128'
@@ -445,6 +476,10 @@ if (executablePath) test('快速预设即点即用，支持切换、撤销、手
   const changed = await exported()
   assert.equal(changed.maxLot, 275)
   assert.equal(changed.excluded.includes('铁盟哨站'), false)
+  assert.equal(changed.excluded.includes('武林源'), true)
+  assert.equal(changed.unlocked['武林源/龙井茶'], true)
+  assert.equal(changed.buyLots['武林源/龙井茶'], 25)
+  assert.deepEqual(changed.wulinyuan, { tax: 7, class3: 5, mingqian: 4 })
   assert.equal(changed.unlocked['修格里城/发动机'], true)
   assert.equal(changed.unlocked['铁盟哨站/精钢'], undefined)
   assert.equal(await page.$eval('[data-field="unlocked"][data-name="铁盟哨站/精钢"]', n => n.value), '0')
@@ -452,6 +487,13 @@ if (executablePath) test('快速预设即点即用，支持切换、撤销、手
   assert.equal(changed.investments['修格里城/红茶'], 4)
   assert.equal(changed.buyLots['修格里城/红茶'], 128)
   await page.goto(tradeProfileLink(base + '?reload', changed))
+  await page.select('#station', '武林源')
+  assert.equal(await page.$eval('#wulinyuanHint', n => n.hidden), false)
+  assert.equal(await page.$eval('#wu-tax', n => n.value), '7')
+  assert.equal(await page.$eval('#wu-class3', n => n.value), '5')
+  assert.equal(await page.$eval('#wu-mingqian', n => n.max), '6')
+  assert.equal(await page.$eval('[data-city="武林源"]', n => n.checked), false)
+  assert.equal(await page.$eval('[data-prestige="7"]', n => n.classList.contains('locked')), true)
   assert.deepEqual(await exported(), changed)
   await page.click('[data-preset=beginner]')
   assert.deepEqual(await exported(), tradePresets.beginner)
@@ -482,11 +524,14 @@ if (executablePath) test('手机打开个人链接自动填表，清除地址中
   assert.equal(await page.$eval('[data-field="prestige"][data-name="曼德矿场"]', n => n.value), '0')
   assert.equal(await page.$eval('[data-name="波克士"]', n => n.value), '0')
   assert.equal(await page.$eval('[data-city="塔图站"]', n => n.checked), false)
+  assert.equal(await page.$eval('[data-city="武林源"]', n => n.checked), true)
   assert.match(await page.$eval('#notice', n => n.textContent), /已载入/)
   assert.equal(await page.$eval('#codeDialog', n => n.open), false)
   await page.click('#generate')
   const result = await page.$eval('#code', node => node.value)
   assert.deepEqual(decodeTradeCode(result.split(' ')[1]), p)
+  assert.match(await page.$eval('#hint', n => n.textContent), /5 分钟内.*原聊天.*跑商导入 确认.*两次都要先 @ 同一玩家/)
+  assert.doesNotMatch(await page.$eval('#status', n => n.textContent), /补上/)
   await page.click('#close')
   await page.$eval('#maxLot', node => {
     node.value = '857'
@@ -502,10 +547,18 @@ if (executablePath) test('手机打开个人链接自动填表，清除地址中
   await page.reload()
   assert.equal(await page.$eval('#maxLot', n => n.value), '225')
   await page.click('#paste')
-  assert.match(await page.$eval('#hint', n => n.textContent), /跑商导出 确认/)
+  assert.match(await page.$eval('#hint', n => n.textContent), /跑商导出.*粘贴回复的整条指令/)
   await page.$eval('#code', (node, text) => { node.value = text }, tradeProfileLink('https://example.invalid/', p))
   await page.click('#act')
   assert.equal(await page.$eval('#maxLot', n => n.value), '901')
+  await page.evaluate(() => {
+    for (const [field,value] of [['investments',2],['buyLots',50]]) {
+      for (const input of [...document.querySelectorAll('[data-field="' + field + '"]')].slice(0,75)) input.value = value
+    }
+    document.getElementById('generate').click()
+  })
+  assert.ok(await page.$eval('#code', n => n.value.length > 1000))
+  assert.match(await page.$eval('#status', n => n.textContent), /城市声望、乘员共振.*导入后用指令补上/)
   assert.deepEqual(errors, [])
 })
 

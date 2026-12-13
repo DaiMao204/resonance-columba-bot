@@ -49,7 +49,7 @@ details>div{padding:0 20px 20px}
 .presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
 .presets button{position:relative;padding:14px 3px 11px;font-size:16px;line-height:1.45;border-radius:10px}
 .presets svg{display:block;margin:0 auto 5px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
-.presets small{display:block;margin-top:3px;font-weight:400;font-size:13px}
+.presets small{display:block;margin-top:3px;font-weight:400;font-size:13px;white-space:pre-line}
 .presets button[aria-pressed=true]{background:var(--pale);border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
 .presets button[aria-pressed=true]:after{content:'✓';position:absolute;right:9px;top:5px;font-size:14px}
 #presets p{margin:10px 0 0}
@@ -61,6 +61,8 @@ details>div{padding:0 20px 20px}
 .role select{width:87px}.item{display:grid;grid-template-columns:minmax(0,1fr) 90px 80px 100px;align-items:center;gap:8px}
 .item label{font-size:13px;gap:2px}.item select,.item input{padding:7px 5px}
 .item .always-open{justify-self:center;font-size:13px;color:var(--green);background:var(--pale);border-radius:12px;padding:2px 12px}
+.item .by-prestige,.item .requires-prestige{font-size:13px;color:var(--green)}
+.item .by-prestige{justify-self:center}.item .locked,.item:has(.locked) .by-prestige{color:#98441d}
 .item .use{font-size:13px;display:block;padding:4px;margin-top:4px}
 aside{position:sticky;top:20px}dl{margin:8px 0 18px}dl>div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px dashed var(--line);padding:9px 0}dd{margin:0;font-weight:600}
 #generate{width:100%;padding:12px 6px}
@@ -132,11 +134,12 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
       <p data-for="regular" hidden>贸易 40 级，声望 10 级，往返最多用 6 本书。先按常驻商品计算，再按自己的账号补上乘员共振、商品解锁和投资。</p>
       <p data-for="graduate" hidden>贸易 80 级，满声望、满共振，站点和商品全开，往返最多用 6 本书。未计入投资加成。</p>
     </div>
+    <p>三个预设都勾选了武林源，活动开放时会一起算跨币路线。不想跑的话，在「城市声望与可去站点」里取消勾选就行。</p>
   </section>
   <section>
     <div class="row"><h2>导入已有档案</h2><button type="button" id="reset" class="right">重置本页</button></div>
     <p>方案一 使用MaaResonance扫描过账号数据后，可在config/accounts找到账号对应JSON，导入读取即可。</p>
-    <p>方案二 向波克士发送指令 跑商导出 然后将其回复的内容复制粘贴进来即可</p>
+    <p>方案二 向波克士发送「跑商导出」，把回复的整条指令粘贴进来。群内导出会公开设置。</p>
     <p>方案三 在科伦巴商会填过设置的，可以用同步 ID 或本地配置导入。</p>
     <div class="row import-actions">
       <input type="file" accept=".json,application/json" id="file" hidden>
@@ -186,12 +189,19 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
     </div></details>
     <details><summary><span>04</span>商品解锁、投资等级与实际可购入量</summary><div>
       <label class="investment">全交易所进货量提升 (%)<input type="number" id="globalBonus" min="0" max="56" inputmode="numeric" aria-describedby="investmentHint" required></label>
-      <p id="investmentHint">在「交易品投资」里查看「全交易所进货量提升」。显示 3% 就填 3，没投过填 0。声望、乘员和单品投资的加成会单独计算。</p>
+      <p id="investmentHint">在「交易品投资」里查看「全交易所进货量提升」。显示 3% 就填 3，没投过填 0。这项加成只算铁盟币商品。声望、乘员和单品投资的加成会单独计算。</p>
       <label class="check"><input type="checkbox" id="allUnlocked" aria-describedby="unlockHint">默认所有商品都已解锁</label>
-      <p id="unlockHint">勾选后默认所有商品均解锁。不勾选按照具体配置读取</p>
+      <p id="unlockHint">勾选后默认全解锁，单独设置优先，仍需满足声望要求。</p>
       <p>单品投资可填 0～20 级。每升 1 级，本站该商品的基础进货量增加 5%，满级增加 100%。</p>
       <label>交易站<select id="station"></select></label>
       <p id="tatuInvestment" hidden>塔图站的分类和产线加成暂未计入，有加成的商品请填「实际可购买量」。</p>
+      <div id="wulinyuanHint" data-station="武林源" hidden>
+        <p>龙井茶和明前龙井需要做任务解锁。家用机器人还要等全服发展度达到 850 万。</p>
+        <strong>武林源任务与投资</strong>
+        <p>减税任务每级降低 0.5 个百分点，分类加购每级增加 10%。两种龙井只填任务额外增加的件数。没做过的留空。</p>
+        <div class="grid basic" id="wulinyuanUpgrades"></div>
+        <p>交子加成按交子商品投资页显示的百分比填。填了「实际可购买量」的商品直接按你填的数量算。</p>
+      </div>
       <div id="items"></div>
     </div></details>
     <details><summary><span>05</span>议价设置</summary><div>
@@ -216,7 +226,7 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
 <aside>
   <h2>当前档案</h2>
   <dl>
-    <div><dt>可去站点</dt><dd id="countCities"></dd></div>
+    <div><dt>已选站点</dt><dd id="countCities"></dd></div>
     <div><dt>往返用书上限</dt><dd id="books"></dd></div>
     <div><dt>单独设置声望</dt><dd id="countPrestige"></dd></div>
     <div><dt>单独设置共振</dt><dd id="countRoles"></dd></div>

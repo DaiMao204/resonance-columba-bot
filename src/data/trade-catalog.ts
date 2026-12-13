@@ -7,8 +7,9 @@ import {
   getResonanceSkillBuyMorePercent, getResonanceSkillBuyMoreFlatAmount, getResonanceSkillTaxCutPercent,
 } from '../utils/route-page-utils'
 
-// 官服普通双城。声望归主城，解锁、投资和一批实测量属于具体交易站。
-export const tradeCities = [...cityList]
+// 档案不随活动开关变化，以便休市时仍能编辑、导入和保留武林源的设置。
+export const wulinyuan = '武林源'
+export const tradeCities = [...cityList, wulinyuan]
 export const tradeCityMaster: Record<string, string> = Object.fromEntries(
   tradeCities.map(city => [city, cityattachlist_default[city] ?? city]),
 )
@@ -57,8 +58,8 @@ for (const [name, skills] of Object.entries(haggleSkills)) {
 }
 
 // 只看个人投资和解锁任务。城市发展度与单纯增加货量的任务不属于个人解锁条件。
-// 国服 HomeGoodsQuotationFactory 84707788 的 unlockedQuest 指向解锁任务 81003448。
-const questUnlocks = new Set(['塔图站/全合成基础油'])
+// 国服 HomeGoodsQuotationFactory.unlockedQuest：84707788→81003448、84706967→81003151、84707079→81003280。
+const questUnlocks = new Set(['塔图站/全合成基础油', '武林源/龙井茶', '武林源/明前龙井'])
 export const tradeUnlockGoods = tradeCities.flatMap(city => tradeGoods[city]
   .filter(name => PRODUCT_UNLOCK_CONDITIONS[tradeCityMaster[city]]?.[name]?.invest > 0
     || questUnlocks.has(city + '/' + name))

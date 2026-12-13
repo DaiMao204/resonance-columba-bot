@@ -10,15 +10,16 @@ const files = [
   'src/personal-trade.ts', 'src/trade-access.ts', 'src/utils/trade-help.ts',
   'src/utils/trade-commands.ts', 'src/utils/trade-code.ts',
   'tools/trade-profile/editor.ts', 'tools/trade-profile/maa.ts', 'tools/trade-profile/columba.ts',
+  'src/wulinyuan-control.ts',
 ]
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const rows = files.map(file => scanTs(file, source(file)))
 
-test('TypeScript copy covers the eight help topics, account errors, permissions and runtime replies', () => {
+test('TypeScript copy covers the six help topics, account errors, permissions and runtime replies', () => {
   const [replies, permissions, help, commands, code, form, maa] = rows
-  for (let i = 1; i <= 8; i++) assert.ok(help.some(row => row.title.startsWith('第' + i + '页')))
+  for (let i = 1; i <= 6; i++) assert.ok(help.some(row => row.title.startsWith('第' + i + '页')))
   assert.ok(help.some(row => row.title.includes('极简群') && row.title.includes('授权群')))
-  assert.ok(help.some(row => row.title === '帮助目录' && row.text.includes('跑商帮助 商品解锁')))
+  assert.ok(help.some(row => row.title === '帮助目录' && row.text.includes('{编号与主题}')))
   assert.ok(replies.some(row => row.title === '保存档案后试算' && /{仓容}.*{路线}/.test(row.text)))
   assert.ok(replies.some(row => row.text.includes('{利润}') && row.text.includes('{综合指数}')))
   assert.ok(replies.some(row => row.title === '极简群 · 详细行情和我的详细行情不可用' && row.text.includes('不支持本指令')))
@@ -29,12 +30,18 @@ test('TypeScript copy covers the eight help topics, account errors, permissions 
   assert.ok(maa.some(row => row.text.includes('MaaResonance')))
   assert.ok(form.some(row => row.title === '科伦巴导入' && row.text.includes('{贸易等级}')))
   assert.ok(rows[7].some(row => row.title === '科伦巴设置转换' && row.text.includes('往返')))
+  const control = rows[files.indexOf('src/wulinyuan-control.ts')]
+  assert.ok(control.some(row => row.text.includes('{武林源买价时间}')))
+  assert.ok(control.some(row => row.text.includes('{国服行情时间}')))
+  assert.ok(control.every(row => ['wulinyuanStatus', 'registerWulinyuanControl'].includes(row.fn)))
 })
 
 test('safe sinks do not include routing keys, identity, aliases, CSS, logs, or output protocols', () => {
-  const visible = rows.flat().map(row => row.text)
+  // 配置回复和帮助页允许单行示例，实际命令数组和分支条件仍不可编辑。
+  const visible = rows.flat().filter(row => !row.page && !['setupMessage','missingProfileMessage'].includes(row.fn)).map(row => row.text)
   for (const key of ['7港', '七号自由港', '全城', '跑商配置', '跑商名单', '跑商设置 仓600', '新手建档',
-    '授权', '撤销', '确认', '跑商导入 ', 'R1.', '跑商档案字典标识冲突', '个人行情操作失败 (%s)']) {
+    '授权', '撤销', '确认', '跑商导入 ', 'R1.', '跑商档案字典标识冲突', '个人行情操作失败 (%s)',
+    '武林源状态', '武林源开启', '武林源关闭', '武林源自动', '武林源模式切换失败', '开关值无效']) {
     assert.ok(!visible.includes(key), key)
   }
   const fake = [
@@ -47,6 +54,11 @@ test('safe sinks do not include routing keys, identity, aliases, CSS, logs, or o
     "const aliases = { '测试别名': '测试主城' }",
   ].join('\n')
   assert.deepEqual(scanTs(files[0], fake).map(row => row.text), ['请重新输入正确的交易站。'])
+  const topics = "const topics = [{ title:'调整货仓', aliases:['跑商设置'], lines:['跑商设置 仓600'] }]"
+  const [example] = scanTs(files[2], topics)
+  assert.deepEqual(scanTs(files[2], topics).map(r => r.text), ['跑商设置 仓600'])
+  const changed = topics.slice(0,example.start) + example.encode('跑商设置 仓850') + topics.slice(example.end)
+  assert.equal(changed, topics.replace('仓600','仓850'))
   assert.deepEqual(scanTs('src/index.ts', fake), [])
   const web = "el('控件编号').className = '样式名称'; make('元素名', '样式名称', '帮助文字')"
   assert.deepEqual(scanTs(files[5], web).map(row => row.text), ['帮助文字'])

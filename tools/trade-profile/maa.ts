@@ -1,4 +1,4 @@
-import { createTradeProfile, needsTradeUnlock, tradeCityMaster, tradeCities, tradeMasters, tradeRoles, tradeGoods } from '../../src/interfaces/trade-profile'
+import { createTradeProfile, needsTradeUnlock, tradeCityMaster, tradeCities, tradeMasters, tradeRoles, tradeGoods, wulinyuan } from '../../src/interfaces/trade-profile'
 
 type Bag = Record<string, unknown>
 const bag = (value: unknown): Bag =>
@@ -43,11 +43,12 @@ export function readMaaAccount(text: string) {
     const level = roles[role]
     if (integer(level, 0, 5)) profile.roles[role] = level
   }
-  const unavailable = trade.unavailable_cities
-  if (Array.isArray(unavailable)) {
-    const blocked = new Set(unavailable.filter(value => typeof value === 'string').map(normalize))
-    profile.excluded = tradeCities.filter(city => blocked.has(city))
-  }
+  // 武林源休市时扫描到的「不可用」只代表当时的状态，不能当成玩家永久排除。
+  const unavailable = Array.isArray(trade.unavailable_cities) ? trade.unavailable_cities : []
+  const blocked = new Set(unavailable.filter(value => typeof value === 'string').map(normalize))
+  const manual = bag(account.planner).exclude_cities
+  profile.excluded = tradeCities.filter(city => city === wulinyuan
+    ? Array.isArray(manual) && manual.includes(city) : blocked.has(city))
 
   const statuses = byCity(trade.product_status_by_city)
   const unlocks = byCity(trade.product_unlock_status_by_city)

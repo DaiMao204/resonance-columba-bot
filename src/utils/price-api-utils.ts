@@ -12,6 +12,19 @@ import type {
   NewGetPricesProductCityPrice,
 } from "../interfaces/get-prices";
 
+// 商会没有整批刷新时间，按本批有效报价的最新时间标记缓存。
+export function latestQuoteTime(prices: GetPricesProducts) {
+  let latest = 0;
+  for (const item of Object.values(prices)) {
+    for (const side of [item.buy, item.sell]) {
+      for (const quote of Object.values(side ?? {})) {
+        if (quote.price > 0 && Number.isFinite(quote.time)) latest = Math.max(latest, quote.time);
+      }
+    }
+  }
+  return latest;
+}
+
 export const convertFirebaseDataToGetPricesData = (data: LbGetPricesProducts, cityNames = cityList): GetPricesProducts => {
   const responseData: GetPricesProducts = {};
   for (const productId in data) {

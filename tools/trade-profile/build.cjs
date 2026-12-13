@@ -20,7 +20,7 @@ async function renderPage() {
   const entry = { exports: {} };
   new Function('module', 'exports', 'require', code)(entry, entry.exports, require);
   const config = entry.exports;
-  const keys = ['tradeCities', 'tradeMasters', 'tradeRoles', 'tradeRoleTiers', 'tradeGoods', 'tradeCityMaster', 'tradeUnlockGoods', 'tradePresets'];
+  const keys = ['wulinyuan', 'tradeCities', 'tradeMasters', 'tradeRoles', 'tradeRoleTiers', 'tradeGoods', 'tradeCityMaster', 'tradeUnlockGoods', 'tradePresets'];
   const dictionary = keys.map(key => {
     if (!config[key]) throw new Error('Missing editor dictionary ' + key);
     return 'export const ' + key + ' = ' + JSON.stringify(config[key]);

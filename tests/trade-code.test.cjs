@@ -164,6 +164,87 @@ test('the entire Chinese catalog fits one R1 code and survives round-trip', () =
   assert.ok(!goods.includes('铁盟哨站/红茶'))
 })
 
+test('旧 R1 不会排除武林源，新档案和链接保留活动站的全部设置', () => {
+  const previous = codec({
+    ...profile,
+    tradeCities: tradeCities.filter(city => city !== '武林源'),
+    tradeMasters: tradeMasters.filter(city => city !== '武林源'),
+  })
+  const old = { ...fresh(), excluded: ['塔图站'], prestige: { 修格里城: 15 }, roles: { 蓝鹊儿: 3 } }
+  assert.deepEqual(decode(previous.encodeTradeCode(old)), old)
+  assert.equal(previous.encodeTradeCode(old), encode(old))
+  const p = {
+    ...old, excluded: [...old.excluded, '武林源'], prestige: { ...old.prestige, 武林源: 7 },
+    unlocked: { '武林源/龙井茶': true, '武林源/明前龙井': false },
+    buyLots: { '武林源/家用机器人': 12 }, investments: { '武林源/龙井茶': 4 },
+  }
+  const link = tradeProfileLink('https://example.invalid/', p)
+  assert.deepEqual(decode(splitTradeLink(link).code), p)
+  assert.deepEqual(validate(p), p)
+})
+
+const upgrades = { tax: 20, bonus: 8, longjing: 9, mingqian: 6, class1: 20, class2: 20, class3: 20, class4: 20, class5: 20 }
+
+test('武林源未填或全零时不改变旧数据库结构和 R1，单项加成不补其他零值', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(profile.wulinyuanUpgrades).map(([name, data]) => [name, data.max])), upgrades)
+  assert.deepEqual(Object.keys(profile.wulinyuanGoodsClass).sort(), [...tradeGoods.武林源].sort())
+  assert.ok(Object.values(profile.wulinyuanGoodsClass).every(name => /^class[1-5]$/.test(name)))
+  const zeroes = table(Object.keys(upgrades), () => 0)
+  for (const base of [fresh(), fullProfile(), { ...fresh(), bargainPercent: 3.1, raisePercent: 4.5 }]) {
+    for (const wulinyuan of [{}, { tax: 0 }, zeroes]) {
+      const input = Object.freeze({ ...base, wulinyuan: Object.freeze(wulinyuan) })
+      assert.deepEqual(validate(input), base)
+      assert.equal(encode(input), encode(base))
+      assert.deepEqual(decode(encode(input)), base)
+    }
+  }
+  assert.equal(encode({ ...fresh(), wulinyuan: zeroes }), defaultsR1)
+  for (const [name, max] of Object.entries(upgrades)) {
+    const input = { ...fresh(), wulinyuan: { ...zeroes, [name]: max } }
+    const expected = { ...fresh(), wulinyuan: { [name]: max } }
+    assert.deepEqual(validate(input), expected)
+    assert.deepEqual(decode(encode(input)), expected)
+    assert.equal(encode(input), encode(expected))
+  }
+})
+
+test('武林源扩展只设 0x20 位并在校验值前追加九字节，字段位置不随录入顺序变化', () => {
+  const bytes = p => Buffer.from(encode(p).slice(3), 'base64url').subarray(0, -4)
+  const values = { class5: 9, tax: 1, class4: 8, bonus: 2, class3: 7, longjing: 3, class2: 6, mingqian: 4, class1: 5 }
+  for (const base of [fresh(), { ...fullProfile(), bargainPercent: 14.6, raisePercent: 18.2 }]) {
+    const p = { ...base, wulinyuan: values }
+    const before = bytes(base)
+    before[9] |= 0x20
+    assert.deepEqual(bytes(p), Buffer.concat([before, Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9])]))
+    const { code } = splitTradeLink(tradeProfileLink('https://example.invalid/', p))
+    assert.ok(code.length <= 8192)
+    assert.deepEqual(decode(code), p)
+    assert.equal(encode(decode(code)), code)
+  }
+})
+
+test('武林源拒绝未知字段、错误类型、非整数和越界值，即使 R1 校验值正确', () => {
+  const invalid = [null, undefined, true, [], '20', { unknown: 0 }, { constructor: 1 }, JSON.parse('{"__proto__":0}')]
+  const extended = Buffer.from(encode({ ...fresh(), wulinyuan: upgrades }).slice(3), 'base64url').subarray(0, -4)
+  const start = extended.length - 9
+  const malformed = [
+    extended.subarray(0, -1), Buffer.concat([extended, Buffer.of(0)]),
+    Buffer.from(extended).fill(0, start),                    // redundant all-zero extension
+    Buffer.from(extended).fill(0x40, 9, 10),                 // extension without its flag
+    Buffer.from(extended).fill(0x20, 9, 10),                 // impossible pre-trade-level layout
+  ]
+  for (const [i, [key, max]] of Object.entries(upgrades).entries()) {
+    for (const value of [-1, max + 1, 0.5, NaN, Infinity, '1', true, null, undefined]) invalid.push({ [key]: value })
+    malformed.push(Buffer.from(extended).fill(max + 1, start + i, start + i + 1))
+  }
+  for (const wulinyuan of invalid) {
+    const input = { ...fresh(), wulinyuan }
+    assert.throws(() => validate(input))
+    assert.throws(() => encode(input))
+  }
+  for (const bytes of malformed) assert.throws(() => decode(signed(bytes)))
+})
+
 test('existing IDs survive catalog reordering and additions, unsupported IDs fail closed', () => {
   const later = codec({
     ...profile,

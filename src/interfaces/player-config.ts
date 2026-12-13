@@ -58,7 +58,7 @@ export var BotConfig:PlayerConfig = {
   },
   roles: defaultRoles,
   onegraph: {
-    // 国服公共行情一直比较 1～6 书，毕业预设共用这个上限。
+    // 公共行情和毕业预设都从不用书算到这个上限。
     maxRestock: 6,
     goAndReturn: true,
     showFatigue: true,

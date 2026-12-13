@@ -40,8 +40,9 @@ export function formatRoundTripLine(route: {
   generalProfitIndex: number, Bargain: string,
 }, short = false) {
   const { fromCity, toCity, fromCityRestock: go, toCityRestock: back, generalProfitIndex, Bargain } = route;
-  const label = short ? "书" : "书路线 综合参考利润";
-  return `${go + back}${label} ${generalProfitIndex} ${go}+${back} ${Bargain} ${fromCity} 往返 ${toCity}`;
+  return short
+    ? `${go + back}书 ${generalProfitIndex} ${go}+${back} ${Bargain} ${fromCity} 往返 ${toCity}`
+    : `${go + back}书路线 综合参考利润 ${generalProfitIndex} ${go}+${back} ${Bargain} ${fromCity} 往返 ${toCity}`;
 }
 
 // 普通双城的卖出税只针对差价，买入税针对买价。保留原来的运算及取整顺序。
@@ -50,7 +51,7 @@ export function ordinaryUnitProfit(buyPrice: number, sellPrice: number, buyTax: 
   return Math.round(difference - difference * sellTax - buyPrice * buyTax);
 }
 
-// 输入按单件净利降序排列。公用行情计算到 50 本，个人查询只计算到自己的上限。
+// 输入按单件净利降序排列。国服普通双城只计算到档案中的用书上限。
 export function loadOneGraphCargo(
   products: Pick<OnegraphPriceDataItem, "name" | "singleProfit" | "buyLot">[],
   maxLot: number,

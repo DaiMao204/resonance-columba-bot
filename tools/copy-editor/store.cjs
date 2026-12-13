@@ -5,12 +5,16 @@ const ts = require('typescript')
 const { scanTs } = require('./typescript.cjs')
 const { scanMarket } = require('./market.cjs')
 const { scanHtml } = require('./html.cjs')
-const { locks, problem } = require('./rules.js')
+const { locks, constraints, problem } = require('./rules.js')
+const { tradeGroups } = require('./trade-groups.cjs')
+const { marketGroups } = require('./market-groups.cjs')
 
 const scanners = {
   'src/personal-trade.ts': scanTs,
+  'src/utils/route-page-utils.ts': scanTs,
   'src/utils/trade-help.ts': scanTs,
   'src/trade-access.ts': scanTs,
+  'src/wulinyuan-control.ts': scanTs,
   'src/utils/trade-commands.ts': scanTs,
   'src/utils/trade-code.ts': scanTs,
   'src/index.ts': scanMarket,
@@ -23,6 +27,23 @@ const generated = 'tools/trade-profile.html'
 const backup = '.copy-editor/last-save.json'
 const hash = text => createHash('sha256').update(text).digest('hex')
 const affectsPage = file => file.startsWith('tools/trade-profile/') || file === 'src/utils/trade-code.ts'
+
+// 机器人按指令归类，网页按表单区域归类。只有同一个源位置才共享修改。
+function groupsFor(row) {
+  if (row.section !== '配置网页') {
+    return row.file === 'src/index.ts' ? marketGroups(row) : tradeGroups(row)
+  }
+  const scene = row.title.split(' · ')[0]
+  let name = scene
+  if (scene === '浏览器') name = '页首'
+  else if (scene.startsWith('科伦巴')) name = '科伦巴导入'
+  else if (/导入|账号|Maa/.test(scene)) name = '导入已有档案'
+  else if (/商品|交易站商品/.test(scene)) name = '商品与投资'
+  else if (/共振|城市和乘员/.test(scene)) name = '乘员共振'
+  else if (scene === '已填信息统计') name = '当前档案'
+  else if (row.file !== 'tools/trade-profile/page.html' && scene !== '快速预设') name = '表单提示'
+  return [{ name, scene, order: row.file.endsWith('.html') ? 10 : 20 }]
+}
 
 function scan(file, source) {
   const rows = scanners[file](file, source).sort((a, b) => a.start - b.start)
@@ -41,7 +62,7 @@ function rewrite(file, source, rows, updates) {
   const expected = rows.map(row => row.text)
   for (const [index, input] of [...updates].sort((a, b) => b[0] - a[0])) {
     const row = rows[index]
-    const issue = problem({ locks: locks(row.text.trim()) }, input)
+    const issue = problem(constraints(row), input)
     if (issue) throw new Error(row.title + ' · ' + issue)
     // 有些回复片段的首尾换行负责分隔相邻消息，编辑时自动保留。
     const value = row.text.match(/^\s*/)[0] + input.trim() + row.text.match(/\s*$/)[0]
@@ -54,7 +75,7 @@ function rewrite(file, source, rows, updates) {
   // 再读一次，避免替换时意外吞掉换行、表达式或相邻文案。
   const reread = scan(file, next)
   if (reread.length !== expected.length || reread.some((r, i) => r.text !== expected[i])) {
-    throw new Error(file + ' 修改后无法完整读回。请保留中文、变量以及原有的指令结构。')
+    throw new Error(file + ' 修改后无法完整读回。请检查中文内容和必填变量。')
   }
   return next
 }
@@ -74,10 +95,13 @@ function createStore(root = path.resolve(__dirname, '../..'), render = () => req
       if (cache.get(file)?.source !== source) cache.set(file, { source, rows: scan(file, source) })
       const rows = cache.get(file).rows
       let at = 0, line = 1
-      rows.forEach(({ start, text, section, title }, index) => {
+      rows.forEach((row, index) => {
+        const { start, text, section, title } = row
         for (; at < start; at++) if (source.charCodeAt(at) === 10) line++
         const id = file + '#' + index
-        entries.set(id, { id, file, index, section, title, line, text: text.trim(), locks: locks(text.trim()) })
+        const groups = groupsFor({ ...row, file, index })
+        const help = row.page ? { page: row.page, topic: row.topic } : {}
+        entries.set(id, { id, file, index, section, title, line, groups, ...help, text: text.trim(), ...constraints(row) })
       })
     }
     return { files, entries, version: hash([...files.values()].map(hash).join('.')) }

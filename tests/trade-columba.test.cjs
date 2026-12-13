@@ -46,7 +46,7 @@ test('科伦巴本地配置和同步下载结果均可生成同一份 R1 档案'
   assert.deepEqual(p.prestige, { 七号自由港: 18, 修格里城: 12, 曼德矿场: 0 })
   assert.deepEqual(p.roles, { 朱利安: 4, 波克士: 0 })
   assert.equal(p.maxRoles, false)
-  assert.deepEqual(p.excluded, ['七号自由港', '塔图站'])
+  assert.deepEqual(p.excluded, ['七号自由港', '塔图站', '武林源'])
   assert.equal(p.redTea, true)
   assert.equal(p.globalBonus, 12)
   assert.equal(p.allUnlocked, true)
@@ -56,6 +56,24 @@ test('科伦巴本地配置和同步下载结果均可生成同一份 R1 档案'
   assert.deepEqual(p.investments, { '修格里城/弹丸加速装置': 7, '铁盟哨站/弹丸加速装置': 7, '修格里城/红茶': 20 })
   assert.deepEqual(p.buyLots, {})
   assert.deepEqual(decodeTradeCode(encodeTradeCode(p)), p)
+})
+
+test('科伦巴跨币站带入声望、乘员、任务、投资，未排除时保留武林源', () => {
+  const data = config()
+  data.excludedCities = []
+  data.prestige.武林源 = 8
+  data.productUnlockStatus.明前龙井 = false
+  data.productsBuyMorePercent.龙井茶 = 25
+  data.roles.蓝鹊儿 = { resonance: 4 }
+  const { profile } = readColumbaConfig({ data })
+  assert.deepEqual(profile.excluded, [])
+  assert.equal(profile.prestige.武林源, 8)
+  assert.equal(profile.roles.蓝鹊儿, 4)
+  assert.equal(profile.investments['武林源/龙井茶'], 5)
+  assert.equal(isTradeGoodUnlocked(profile, '武林源/龙井茶'), true)
+  assert.equal(isTradeGoodUnlocked(profile, '武林源/明前龙井'), false)
+  assert.equal(isTradeGoodUnlocked(profile, '武林源/家用机器人'), false)
+  assert.deepEqual(decodeTradeCode(encodeTradeCode(profile)), profile)
 })
 
 test('科伦巴单程不套用往返书数，缺省值按原站配置读取，禁用议价时目标归零', () => {

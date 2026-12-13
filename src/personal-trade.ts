@@ -1,6 +1,6 @@
 import { h, type Context, type Session } from 'koishi'
 import type { GetPricesProducts } from './interfaces/get-prices'
-import { createTradeProfile, tradeInvestment, tradeMasters, tradeRoleTier, tradeRoleTiers, visibleRoleLevels, type TradeProfile } from './interfaces/trade-profile'
+import { createTradeProfile, tradeInvestment, tradeMasters, tradeRoleTier, tradeRoleTiers, visibleRoleLevels, wulinyuan, wulinyuanUpgrades, type TradeProfile } from './interfaces/trade-profile'
 import { formatTradeList, parseTradeEdit, parseTradeQuery } from './utils/trade-commands'
 import { tradeHelp, tradeHelpFor } from './utils/trade-help'
 import { encodeTradeCode, decodeTradeCode, splitTradeLink, tradeProfileLink, validateTradeProfile } from './utils/trade-code'
@@ -25,6 +25,7 @@ declare module 'koishi' {
 interface Market {
   editorUrl?: string
   prices: () => GetPricesProducts | undefined
+  crossPrices?: () => GetPricesProducts | undefined
   output: (message: string) => string
   steam: (session: Session) => boolean
   short: (session: Session) => boolean
@@ -42,7 +43,7 @@ type Pending = {
 )
 
 export const DEFAULT_TRADE_PROFILE_URL = 'https://www.rsnswiki-deck-builder.com/cn/trade-profile.html'
-const edits = ['跑商设置', '跑商共振', '跑商投资', '跑商货量', '跑商解锁', '跑商排除']
+const edits = ['跑商设置', '跑商共振', '跑商排除']
 const helpCommands = ['跑商配置帮助', '跑商帮助', '跑商档案帮助', '跑商help']
 const commands = [
   '我的行情', '我的详细行情', '跑商档案', ...helpCommands, '跑商导入', '跑商导出', '跑商重置',
@@ -59,39 +60,34 @@ function editorAddress(value = DEFAULT_TRADE_PROFILE_URL) {
   } catch { return '' }
 }
 
-function setupMessage(url: string, short: boolean, firstUse: boolean, groupOnly: boolean, target?: string) {
+// 每次只返回一份完整回复。配置指令和未建档引导可分别修改。
+function setupMessage(url: string, groupOnly: boolean, target?: string) {
   if (target && url) {
-    return [
-      '跑商配置 · QQ ' + target, url,
-      '填好表，先 @ 这位玩家，再粘贴生成的整条指令。',
-      '核对预览后，5 分钟内回「@' + target + ' 跑商导入 确认」。',
-    ].join('\n')
-  }
-  const lines = [firstUse ? '你还没有官服跑商档案。' : '跑商配置']
-  if (!firstUse && url) {
-    lines.push(url,
-      '填好表之后把生成的整条指令发出来，随后检查预览',
-      '预览没问题后，在5分钟内回「跑商导入 确认」即可',
-    )
-    return lines.join('\n')
-  }
-  if (groupOnly) {
-    lines.push('在本群发「跑商设置 仓600」，把 600 换成你的仓容，就能保存并试算。')
-    if (url) lines.push(url, '也可以填表。档案码发到群里，群友能读出你的设置。愿意公开再把整条指令发到本群，核对后 5 分钟内回「跑商导入 确认」。')
-    lines.push('查路线发「我的行情」，看用法发「跑商配置帮助」。')
-    return lines.join('\n')
+    return '跑商配置 · QQ ' + target + '\n' + url +
+      '\n填好表先@用户再粘贴生成的整条指令。\n核对预览后，5 分钟内回「@' + target + ' 跑商导入 确认」。'
   }
   if (url) {
-    lines.push(url, '填好表，把生成的整条指令发到群里或私聊发给我。核对预览后，5 分钟内在原聊天里回「跑商导入 确认」。')
+    return '跑商配置\n' + url + '\n填好表之后把生成的整条指令发出来，随后检查预览\n预览没问题后，在5分钟内回「跑商导入 确认」即可'
   }
-  lines.push((url ? '也可以' : '可以') + '直接发「跑商设置 仓600」，把 600 换成你的仓容。我会保存设置，马上算一次路线。')
-  if (!short) {
-    lines.push(firstUse
-      ? '只填仓容的话，贸易 1 级，声望 0 级，往返最多用 6 本书，抬砍目标各 20%。乘员按零共振算，只买常驻商品。'
-      : '下次只想改仓容，发「跑商设置 仓800」就行。')
+  if (groupOnly) {
+    return '跑商配置\n暂无配置页，请联系管理员'
   }
-  lines.push('查路线发「我的行情」，看用法发「跑商配置帮助」。')
-  return lines.join('\n')
+  return '跑商配置\n暂无配置页'
+}
+
+function missingProfileMessage(url: string, groupOnly: boolean) {
+  if (groupOnly) {
+    if (url) {
+      return '你还没有官服跑商档案。\n使用链接填表：' + url +
+        '\n查路线请使用「我的行情」\n更多请输入「跑商配置帮助」'
+    }
+    return '你还没有官服跑商档案\n暂无配置页\n请使用「跑商配置帮助」'
+  }
+  if (url) {
+    return '你还没有官服跑商档案。\n使用链接填表：' + url +
+      '\n查路线请使用「我的行情」\n更多请输入「跑商配置帮助」'
+  }
+  return '你还没有官服跑商档案\n暂无配置页\n请使用「跑商配置帮助」'
 }
 
 export function isPersonalTradeMessage(text: string) {
@@ -103,32 +99,37 @@ function summary(p: TradeProfile) {
   const cities = Object.entries(p.prestige).map(([k, v]) => k + v).join('、')
   const roles = Object.keys(visibleRoleLevels(p.roles)).length
   const goods = Object.keys(p.unlocked).length
-  return [
-    '官服 · ' + p.maxLot + '仓 · 往返最多' + p.maxRestock + '书',
-    '贸易' + p.tradeLevel + '级 · 砍价目标' + p.bargainPercent + '% · 抬价目标' + p.raisePercent + '%',
-    '默认声望' + p.defaultPrestige + (cities ? '，单独设置 ' + cities : ''),
-    (p.maxRoles ? '默认满共振' : '默认零共振') + (roles ? '，单独设置' + roles + '人' : '') +
-      ' · ' + (p.allUnlocked ? '商品默认全开' : '默认只买常驻商品') + (goods ? '，单独设置' + goods + '项' : ''),
-    '全交易所进货量提升' + p.globalBonus + '%' + (p.globalBonus > tradeInvestment.maxGlobalPercent ? '（按上限56%计算）' : '') +
-      ' · 单品投资' + Object.keys(p.investments).length + '项 · 实测' +
-      Object.keys(p.buyLots).length + '项 · 排除' + p.excluded.length + '站',
-  ].join('\n')
+  const cityOverrides = cities ? '，单独设置 ' + cities : ''
+  const roleDefault = p.maxRoles ? '默认满共振' : '默认零共振'
+  const roleOverrides = roles ? '，单独设置' + roles + '人' : ''
+  const goodsDefault = p.allUnlocked ? '商品默认全开' : '默认只买常驻商品'
+  const goodsOverrides = goods ? '，单独设置' + goods + '项' : ''
+  const bonusLimit = p.globalBonus > tradeInvestment.maxGlobalPercent ? '（按上限56%计算）' : ''
+  return '官服 · ' + p.maxLot + '仓 · 往返最多' + p.maxRestock + '书' +
+    '\n贸易' + p.tradeLevel + '级 · 砍价目标' + p.bargainPercent + '% · 抬价目标' + p.raisePercent + '%' +
+    '\n默认声望' + p.defaultPrestige + cityOverrides +
+    '\n' + roleDefault + roleOverrides + ' · ' + goodsDefault + goodsOverrides +
+    '\n全交易所进货量提升' + p.globalBonus + '%' + bonusLimit + ' · 单品投资' + Object.keys(p.investments).length +
+    '项 · 实测' + Object.keys(p.buyLots).length + '项 · 排除' + p.excluded.length + '站'
 }
 
 function profilePage(p: TradeProfile, arg: string, prefix: string) {
-  const lines = [
-    summary(p),
-    '红茶战争' + (p.redTea ? '开' : '关'),
-    '排除 ' + (p.excluded.join('、') || '无'),
-  ]
+  const lines: string[] = []
+  for (const [key, info] of Object.entries(wulinyuanUpgrades)) {
+    if (p.wulinyuan?.[key]) lines.push('武林源 ' + info.label + ' ' + p.wulinyuan[key])
+  }
   for (const [label, entries] of Object.entries({ 跑商共振: visibleRoleLevels(p.roles), 解锁: p.unlocked, 投资等级: p.investments, 每批货量: p.buyLots })) {
     for (const [name, value] of Object.entries(entries)) {
-      lines.push(label + ' ' + name + ' ' + (typeof value === 'boolean' ? (value ? '已开' : '未开') : value))
+      const detailValue = typeof value === 'boolean' ? (value ? '已开' : '未开') : value
+      lines.push(label + ' ' + name + ' ' + detailValue)
     }
   }
+  const teaState = p.redTea ? '开' : '关'
+  const details = lines.length ? '\n' + lines.join('\n') : ''
+  const body = summary(p) + '\n红茶战争' + teaState + '\n排除 ' + (p.excluded.join('、') || '无') + details
   const pages = ['']
-  for (const line of lines) {
-    if (pages.at(-1).length + line.length > 450) pages.push('')
+  for (const line of body.split('\n')) {
+    if (pages.at(-1).length && pages.at(-1).length + line.length > 450) pages.push('')
     pages[pages.length - 1] += line + '\n'
   }
   const page = Number(arg || 1)
@@ -142,14 +143,14 @@ function routeLine(r: PersonalRoute) {
 }
 
 function formatEstimate(best: PersonalRoute, profile: TradeProfile) {
-  const money = (r: PersonalRoute) => (r.profit / 10000).toFixed(2) + '万'
-  return [
-    '个人预估 · ' + profile.maxLot + '仓　' + routeLine(best),
-    '利润 ' + money(best) + ' · 疲劳 ' + Math.round(best.fatigue * 10) / 10 + ' · 综合指数 ' + best.score,
-  ].join('\n')
+  const money = best.mixed
+    ? '交子约' + best.mixed.jiaozi.toFixed(1) + '、铁盟币约' + Math.round(best.mixed.tiemeng)
+    : (best.profit / 10000).toFixed(2) + '万'
+  return '个人预估 · ' + profile.maxLot + '仓　' + routeLine(best) +
+    '\n利润 ' + money + ' · 疲劳 ' + Math.round(best.fatigue * 10) / 10 + ' · 综合指数 ' + best.score
 }
 
-function marketTitle(p: TradeProfile) {
+function marketDetails(p: TradeProfile, routes: string[]) {
   const prestige = new Set(tradeMasters.map(city => p.prestige[city] ?? p.defaultPrestige))
   const levels = Object.entries(tradeRoleTiers).map(([name, tiers]) => {
     const level = tradeRoleTier(name, p.roles[name] ?? (p.maxRoles ? 5 : 0))
@@ -159,16 +160,19 @@ function marketTitle(p: TradeProfile) {
   const roleLabel = levels.every(r => r.full) ? '满共振' : levels.every(r => !r.level) ? '零共振' : '自定义共振'
   const haggle = !p.bargainPercent && !p.raisePercent ? '不抬砍'
     : '贸易' + p.tradeLevel + '级 目标砍' + p.bargainPercent + '%抬' + p.raisePercent + '%'
-  return '自身综合利润往返跑商行情 ' + haggle + ' ' + cityLabel + ' ' + roleLabel + ' ' + p.maxLot + '货仓'
+  const routeList = routes.length ? '\n' + routes.join('\n') : ''
+  return '综合利润往返跑商行情 ' + haggle + ' ' + cityLabel + ' ' + roleLabel + ' ' + p.maxLot + '货仓' + routeList
 }
 
-function marketHaggle(route: PersonalRoute) {
+export function marketHaggle(route: PersonalRoute) {
   const attempts = ({ buyAttempts, sellAttempts }: PersonalRoute['go']) => {
     if (!buyAttempts && !sellAttempts) return '不抬砍'
-    return '最多' + (buyAttempts ? '砍' + buyAttempts + '次' : '') + (sellAttempts ? '抬' + sellAttempts + '次' : '')
+    if (!sellAttempts) return '最多砍' + buyAttempts + '次'
+    if (!buyAttempts) return '最多抬' + sellAttempts + '次'
+    return '最多砍' + buyAttempts + '次抬' + sellAttempts + '次'
   }
   const go = attempts(route.go), back = attempts(route.back)
-  if (go === back) return go === '不抬砍' ? go : '每程' + go
+  if (go === back) return !route.go.buyAttempts && !route.go.sellAttempts ? go : '每程' + go
   return '去程' + go + ' 回程' + back
 }
 
@@ -176,19 +180,26 @@ export function shortDetailDenial() {
   return '为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126'
 }
 
-function formatPlan(plan: ReturnType<typeof planPersonalRoutes>, p: TradeProfile, detail: boolean, short: boolean) {
+export function formatPlan(
+  plan: ReturnType<typeof planPersonalRoutes>, p: TradeProfile,
+  mode: 'current' | 'detail' | 'short', audience: 'personal' | 'public' | 'noCape' = 'personal',
+) {
   const best = plan.routes[0]
+  if (!best) return ''
+  const prefix = audience === 'personal' ? '自身' : audience === 'noCape' ? '无海角城版本' : ''
   const line = (route: PersonalRoute) => formatRoundTripLine({
     fromCity: route.from, toCity: route.to, fromCityRestock: route.go.restock, toCityRestock: route.back.restock,
     generalProfitIndex: route.score, Bargain: marketHaggle(route),
-  }, short)
-  if (short) return '自身' + line(best)
-  if (!detail) {
-    return ['自身综合利润往返跑商行情第一名', line(best), '具体排行请使用指令 我的详细行情 查看'].join('\n\n')
+  }, mode === 'short') + (route.mixed && mode !== 'short'
+    ? '（交子折算 ' + route.mixed.jiaoziScore + '，铁盟币 ' + route.mixed.tiemengScore + '）' : '')
+  if (mode === 'short') return prefix + line(best)
+  if (mode === 'current') {
+    const detailCommand = audience === 'personal' ? '我的详细行情' : '详细行情'
+    return prefix + '综合利润往返跑商行情第一名\n\n' + line(best) + '\n\n具体排行请使用指令 ' + detailCommand + ' 查看'
   }
-  // 公共排行从 1 书开始。个人上限允许 0 书，首选不用书时也列出这一档。
+  // 首选不用书时也列出 0 书这一档。
   const start = best.go.restock + best.back.restock === 0 ? 0 : 1
-  return [marketTitle(p), ...plan.bestByRestock.slice(start).map(line)].join('\n')
+  return prefix + marketDetails(p, plan.bestByRestock.slice(start).map(line))
 }
 
 export function registerPersonalTrade(ctx: Context, market: Market) {
@@ -221,6 +232,7 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
   })
   // 一份成功的报价快照只对应一个缓存。只缓存结果，不缓存发信人或会话。
   let snapshot: GetPricesProducts
+  let crossSnapshot: GetPricesProducts | undefined
   const cache = new Map<string, ReturnType<typeof planPersonalRoutes>>()
 
   async function handle(session: Session, uid: string, command: string, args: string): Promise<string> {
@@ -237,24 +249,28 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       return text.replace(/(^|「)([^\s「」]+)(?=[\s」]|$)/gm, (match, start, name) =>
         profileCommands.includes(name) ? start + prefix + name : match)
     }
-    if (market.steam(session) && command !== '跑商配置' && !helpCommands.includes(command)) {
-      return '个人路线目前仅支持官服普通双城。查 Steam 行情发「当前行情」。'
+    const steam = market.steam(session)
+    function tradeGuide(reply: string) {
+      return steam ? reply + '\nSteam 群仅供查看，请在官服群操作。' : reply
+    }
+    if (steam && command !== '跑商配置' && !helpCommands.includes(command)) {
+      return '个性化路线目前仅支持官服。查 Steam 行情发「当前行情」。'
     }
     const groupOnly = !isTradeOwner(session)
-    if (command === '跑商配置' && !target && (!editor || !db)) return setupMessage(editor, short, false, groupOnly)
-    if (helpCommands.includes(command)) return tradeHelp(args, short, editor, groupOnly)
+    if (command === '跑商配置' && !target && (!editor || !db)) return tradeGuide(setupMessage(editor, groupOnly))
+    if (helpCommands.includes(command)) return tradeGuide(tradeHelp(args, short, editor, groupOnly))
     if (edits.includes(command) && !args) return examples(tradeHelpFor(command, short, groupOnly))
-    if (!db) return '机器人还没连上数据库，暂时用不了个人档案。发「当前行情」还能查公共路线。'
+    if (!db) return '数据库异常，请联系管理员'
     const identity = { platform: session.platform, uid, server: 'cn' }
     const [row] = await db.get('resonance_trade_profile', identity)
     if (command === '跑商配置') {
       // 只载入目标账号已确认的档案。链接本身不包含目标或操作者的 QQ 号。
-      if (!editor) return '目前没有配置页。可以发「' + prefix + '跑商设置 仓600」直接设置货仓。'
+      if (!editor) return '目前没有配置页'
       try {
         const link = row ? tradeProfileLink(editor, JSON.parse(row.settings)) : editor
-        return setupMessage(link, short, false, groupOnly, target)
+        return tradeGuide(setupMessage(link, groupOnly, target))
       } catch {
-        return '没能读出已保存的跑商档案。请检查档案版本，或发「跑商配置帮助 8」查看导入方法。'
+        return '没能读出已保存的跑商档案。请检查档案版本，或发「跑商配置帮助 导入」查看导入方法。'
       }
     }
     const groupId = tradeGroup(session)
@@ -279,22 +295,38 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     function query(p: TradeProfile, mode: 'current' | 'detail' | 'save', q: Query = {}) {
       const prices = market.prices()
       if (!prices || !Object.keys(prices).length) return market.output('')
-      if (prices !== snapshot) { cache.clear(); snapshot = prices }
+      const crossPrices = market.crossPrices?.()
+      if (prices !== snapshot || crossPrices !== crossSnapshot) {
+        cache.clear()
+        snapshot = prices
+        crossSnapshot = crossPrices
+      }
+      if (q.from === wulinyuan && p.excluded.includes(wulinyuan)) return '已排除武林源。发「跑商排除 恢复武林源」后再查。'
+      if (q.from === wulinyuan && !crossPrices) return market.output('武林源暂无可用报价。')
       const effective = { ...p, maxRestock: q.maxRestock ?? p.maxRestock }
       const key = JSON.stringify([effective, q.from])
       let plan = cache.get(key)
       if (!plan) {
-        plan = planPersonalRoutes(prices, effective, { from: q.from })
+        plan = planPersonalRoutes(prices, effective, { from: q.from, crossPrices })
         if (cache.size >= 128) cache.delete(cache.keys().next().value)
         cache.set(key, plan)
       }
-      if (!plan.routes.length) return market.output('按现在的报价，没找到去回程都能赚钱的路线。')
+      if (!plan.routes.length) return market.output('按现在的报价，无双城盈利路线')
       if (mode === 'save') return market.output(formatEstimate(plan.routes[0], effective))
-      return market.output(formatPlan(plan, effective, mode === 'detail', short))
+      return market.output(formatPlan(plan, effective, short ? 'short' : mode))
+    }
+
+    // 保存已成功，试算异常不能让用户误以为需要重新提交。
+    function savedEstimate(p: TradeProfile) {
+      try { return query(p, 'save') }
+      catch (err) {
+        ctx.logger('resonance-trade').warn('跑商试算失败 (%s)', err?.name ?? 'Error')
+        return '试算失败，请稍后查行情。'
+      }
     }
 
     if (command === '跑商重置') {
-      if (!row) return target ? 'QQ ' + target + ' 还没有跑商档案。' : setupMessage(editor, short, true, groupOnly)
+      if (!row) return target ? 'QQ ' + target + ' 还没有跑商档案。' : missingProfileMessage(editor, groupOnly)
       if (!args) {
         pending.set(account, { ...context, kind: 'reset' })
         if (target) return '确定要删除 QQ ' + target + ' 的跑商档案吗？5 分钟内在这里回「' + prefix + '跑商重置 确认」才会删除。'
@@ -307,15 +339,16 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     }
     if (command === '跑商导入') {
       if (args === '确认') {
-        if (task?.kind !== 'import' && target) return 'QQ ' + target + ' 在这里没有待确认的档案。先 @ 这位玩家，再粘贴整条导入指令。'
-        if (task?.kind !== 'import') return '这里没有待确认的档案。把「跑商导入」开头的整条指令再发一次。'
+        if (task?.kind !== 'import' && target) return 'QQ ' + target + ' 在这里没有待确认的档案'
+        if (task?.kind !== 'import') return '这里没有待确认的档案，请重发导入指令。'
         await save(task.draft)
-        return (target ? '已导入 QQ ' + target + ' 的档案。\n' : '已导入。\n') + query(task.draft, 'save')
+        const estimate = savedEstimate(task.draft)
+        return target ? '已导入 QQ ' + target + ' 的档案。\n' + estimate : '已导入。\n' + estimate
       }
-      if (!args && target) return '把表单生成的整条指令发成「' + prefix + '跑商导入 R1.…」，核对预览后再确认。'
+      if (!args && target) return '请发送整条指令：「' + prefix + '跑商导入 R1.…」，核对预览后再确认。'
       if (!args) return groupOnly
-        ? '档案码发到群里，群友能读出你的设置。愿意公开再把「跑商导入 R1.…」整条发到本群。'
-        : '把「跑商导入 R1.…」开头的整条指令发到群里或私聊发给我。发到群里，群友也能看到你的设置。'
+        ? '请发送配置导出的整条指令：「跑商导入 R1.…」'
+        : '请发送配置导出的整条指令：「跑商导入 R1.…」'
       let draft: TradeProfile
       try { draft = decodeTradeCode(args) } catch (e) { return e.message }
       pending.set(account, { ...context, kind: 'import', draft })
@@ -325,12 +358,13 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
 
     let p: TradeProfile
     try { p = row ? validateTradeProfile(JSON.parse(row.settings)) : createTradeProfile() }
-    catch { return '旧档案和现在的数据对不上。试试重新导入备份，或发「' + prefix + '跑商重置」重新建档。' }
+    catch { return '档案数据不对应，请重新导入备份，或发「' + prefix + '跑商重置」删除旧档。' }
     if (edits.includes(command)) {
       try { p = parseTradeEdit(p, command, args) } catch (e) { return examples(e.message) }
       await save(p)
-      const saved = short ? '已保存。' : '已保存 · ' + summary(p)
-      return (target ? 'QQ ' + target + ' · ' : '') + saved + '\n' + query(p, 'save')
+      const estimate = savedEstimate(p)
+      const saved = short ? '已保存。\n' + estimate : '已保存 · ' + summary(p) + '\n' + estimate
+      return (target ? 'QQ ' + target + ' · ' : '') + saved
     }
     if (command === '跑商商品' || command === '跑商乘员') {
       if (short && !groupOnly) return '这个群开了极简模式。私聊我发同一条指令，就能看完整列表。'
@@ -339,10 +373,10 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
         return (row ? '' : notice) + examples(formatTradeList(p, command, args))
       } catch (e) { return examples(e.message) }
     }
-    if (!row) return target ? 'QQ ' + target + ' 还没有跑商档案。' : setupMessage(editor, short, true, groupOnly)
+    if (!row) return target ? 'QQ ' + target + ' 还没有跑商档案。' : missingProfileMessage(editor, groupOnly)
     if (command === '跑商档案') return (target ? 'QQ ' + target + ' · ' : '') + (short ? summary(p) : profilePage(p, args, prefix))
     if (command === '跑商导出') {
-      if (groupOnly && args !== '确认') return '档案码发到群里，群友能读出你的设置。愿意公开再发「跑商导出 确认」。'
+      if (args && args !== '确认') return '跑商导出无需参数。'
       return '跑商导入 ' + encodeTradeCode(p)
     }
     let q: Query
@@ -355,18 +389,18 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
 
   for (const command of commands) {
     ctx.command(`${command} [args:elements]`, { captureQuote: false }).action(async ({ session }, args = []) => {
-      if (!session?.platform || !session.userId) return '没认出发消息的账号，暂时没法查看或修改档案。'
+      if (!session?.platform || !session.userId) return '未能识别账号，请联系管理员'
       const parsed = tradeTarget(session, args)
-      if (!parsed) return '请在指令开头 @ 一位玩家，再写跑商指令。'
-      if (parsed.uid && !isTradeOwner(session)) return '只有跑商管理员能指定其他玩家。'
+      if (!parsed) return '参数有误。管理员代操作请在指令开头@一位玩家。'
+      if (parsed.uid && !isTradeOwner(session)) return '只有管理员能指定其他玩家。'
       const uid = parsed.uid ?? session.userId
       const account = accountKey(session.platform, uid)
       try {
         return await enqueue(account, () => handle(session, uid, command, parsed.args))
       } catch (err) {
         ctx.logger('resonance-trade').warn('个人行情操作失败 (%s)', err?.name ?? 'Error')
-        if (uid !== session.userId) return '刚才没处理完。过会儿发「@' + uid + ' 跑商档案」，看看设置有没有保存。'
-        return '刚才没处理完。过会儿发「跑商档案」，看看设置有没有保存。'
+        if (uid !== session.userId) return '代操作异常，请核对玩家档案。'
+        return '处理异常，请核对档案。'
       }
     })
   }

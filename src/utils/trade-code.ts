@@ -1,6 +1,6 @@
 import {
   createTradeProfile, tradeCities, tradeGoods, tradeInvestment, tradeMasters, tradeRoles, tradeUnlockGoods,
-  type TradeProfile,
+  wulinyuanUpgrades, type TradeProfile, type WulinyuanUpgrade,
 } from '../interfaces/trade-profile'
 
 const ranges = {
@@ -11,9 +11,12 @@ const ranges = {
 }
 const headerFields = Object.keys(ranges) as (keyof typeof ranges)[]
 const switches = ['maxRoles', 'allUnlocked', 'redTea'] as const
+// R1 扩展区使用固定顺序，不能随表单字段的排列变化。
+const upgradeFields: WulinyuanUpgrade[] = ['tax', 'bonus', 'longjing', 'mingqian', 'class1', 'class2', 'class3', 'class4', 'class5']
+const wulinyuanFlag = 0x20
 const tradeLevelFlag = 0x40
 const tenthsFlag = 0x80
-const knownFlags = ((1 << switches.length) - 1) | tradeLevelFlag | tenthsFlag
+const knownFlags = ((1 << switches.length) - 1) | wulinyuanFlag | tradeLevelFlag | tenthsFlag
 const goods = tradeCities.flatMap(city => tradeGoods[city].map(name => city + '/' + name))
 const groups = [
   ['prestige', tradeMasters, 0, 20],
@@ -23,7 +26,7 @@ const groups = [
   ['investments', goods, 0, tradeInvestment.maxLevel],
   ['excluded', tradeCities, 1, 1],
 ] as const
-const invalid = () => new Error('档案码可能没复制全，或版本不兼容。试试重新复制整条指令，还是不行就重新导出。')
+const invalid = () => new Error('档案码无效，可能是版本不兼容。试试重新复制整条指令或者重新导出。')
 const fieldNames: Record<keyof typeof ranges, string> = {
   maxLot: '货仓容量', maxRestock: '往返用书上限', defaultPrestige: '默认声望', globalBonus: '全交易所进货量提升',
   bargainPercent: '砍价目标', raisePercent: '抬价目标', tradeLevel: '贸易等级',
@@ -53,7 +56,7 @@ export function validateTradeProfile(input: unknown): TradeProfile {
     value = { ...rest, tradeLevel: 1 }
   }
   const defaults = createTradeProfile()
-  if (Object.keys(value).some(key => !Object.hasOwn(defaults, key))) throw invalid()
+  if (Object.keys(value).some(key => key !== 'wulinyuan' && !Object.hasOwn(defaults, key))) throw invalid()
   for (const key of headerFields) {
     const [min, max] = ranges[key]
     const field = fieldNames[key]
@@ -75,7 +78,7 @@ export function validateTradeProfile(input: unknown): TradeProfile {
     }
     if (!isRecord(group)) throw invalid()
     for (const [name, v] of Object.entries(group)) {
-      if (!names.includes(name)) throw new Error('档案里有当前版本认不出的城市、商品或乘员。检查一下配置页和机器人的版本。')
+      if (!names.includes(name)) throw new Error('档案里有无法识别的城市、商品或乘员。检查配置页和机器人版本。')
       if (key === 'unlocked') {
         if (typeof v !== 'boolean') throw invalid()
       } else checkInteger(v, min, max, name)
@@ -84,7 +87,20 @@ export function validateTradeProfile(input: unknown): TradeProfile {
   // 旧版 R1 和数据库可能给常驻商品也写了解锁标记。先校验完整字典，再只保留个人解锁项。
   const profile = value as unknown as TradeProfile
   const unlocked = Object.fromEntries(Object.entries(profile.unlocked).filter(([key]) => tradeUnlockGoods.includes(key)))
-  return { ...profile, unlocked }
+  const result = { ...profile, unlocked }
+  if (Object.hasOwn(profile, 'wulinyuan')) {
+    const upgrades = profile.wulinyuan
+    if (legacy || !isRecord(upgrades)) throw invalid()
+    delete result.wulinyuan
+    for (const key of Object.keys(upgrades) as WulinyuanUpgrade[]) {
+      if (!Object.hasOwn(wulinyuanUpgrades, key)) throw invalid()
+      const { label, max } = wulinyuanUpgrades[key]
+      const level = upgrades[key]
+      checkInteger(level, 0, max, label)
+      if (level) (result.wulinyuan ??= {})[key] = level
+    }
+  }
+  return result
 }
 
 // 名称的稳定标识不依赖表的排列顺序。末尾校验用于发现复制错误，不是身份验证。
@@ -112,7 +128,7 @@ function toBase64(bytes: number[]) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-// R1：固定数值、开关位、六组稀疏覆盖项、校验值。只编码跑商字段，不含 QQ 或游戏 UID。
+// R1：固定数值、开关位、六组稀疏覆盖项、可选武林源加成、校验值。只编码跑商字段，不含 QQ 或游戏 UID。
 export function encodeTradeCode(value: TradeProfile): string {
   const profile = validateTradeProfile(value)
   const bytes: number[] = []
@@ -125,7 +141,7 @@ export function encodeTradeCode(value: TradeProfile): string {
   // 仅带小数时设置高位并追加一字节，低四位为砍价十分位，高四位为抬价十分位。
   const tenths = (profile.bargainPercent * 10 % 10) | ((profile.raisePercent * 10 % 10) << 4)
   const flags = switches.reduce((bits, key, i) => bits | (Number(profile[key]) << i), 0)
-  put(flags | tradeLevelFlag | (tenths ? tenthsFlag : 0), 1)
+  put(flags | tradeLevelFlag | (tenths ? tenthsFlag : 0) | (profile.wulinyuan ? wulinyuanFlag : 0), 1)
   if (tenths) put(tenths, 1)
   for (const [key] of groups) {
     const values = key === 'excluded' ? Object.fromEntries(profile.excluded.map(city => [city, 1])) : profile[key]
@@ -135,6 +151,9 @@ export function encodeTradeCode(value: TradeProfile): string {
       put(nameId(name), 4)
       put(Number(value), key === 'buyLots' ? 2 : 1)
     }
+  }
+  if (profile.wulinyuan) {
+    for (const key of upgradeFields) put(profile.wulinyuan[key] ?? 0, 1)
   }
   put(hash(bytes), 4)
   return 'R1.' + toBase64(bytes)
@@ -187,6 +206,13 @@ export function decodeTradeCode(code: string): TradeProfile {
       }
     }
   })
+  if (flags & wulinyuanFlag) {
+    for (const key of upgradeFields) {
+      const level = read(1)
+      if (level) (profile.wulinyuan ??= {})[key] = level
+    }
+    if (!profile.wulinyuan) throw invalid()
+  }
   if (offset + 4 !== bytes.length || hash(bytes.slice(0, offset)) !== read(4)) throw invalid()
   if (!(flags & tradeLevelFlag)) {
     const { tradeLevel: bargainFatigue, ...legacy } = profile

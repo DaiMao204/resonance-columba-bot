@@ -44,9 +44,11 @@ test('达到新共振后保留原增量，首次和失败后的成功率分别�
   assert.deepEqual(bonus({ 莉薇娅: 4, 闻笙: 1, 阿尔喀娜: 4 }), { ...zero, buyStep: 3, failDiscount: 3 })
 })
 
-test('同一乘员的议价档和货量档分开保存，原有 64 人的货量档不被覆盖', () => {
-  assert.equal(Object.keys(tradeCargoTiers).length, 64)
-  assert.equal(Object.keys(tradeRoleTiers).length, 82)
+test('议价档和货量档分开保存，另计武林源的蓝鹊儿和美琪', () => {
+  assert.equal(Object.keys(tradeCargoTiers).length, 66)
+  assert.equal(Object.keys(tradeRoleTiers).length, 84)
+  assert.deepEqual(tradeCargoTiers.蓝鹊儿, [0, 1, 4, 5])
+  assert.deepEqual(tradeCargoTiers.美琪, [0, 4])
   assert.deepEqual(tradeCargoTiers.奈弥, [0, 1, 5])
   assert.deepEqual(tradeRoleTiers.奈弥, [0, 1, 4, 5])
   assert.deepEqual(tradeCargoTiers.嘉尔, [0, 4])

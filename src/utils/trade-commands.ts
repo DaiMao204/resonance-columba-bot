@@ -3,7 +3,7 @@ import { haggleSkills } from '../data/trade-haggle-skills'
 import type { ResonanceSkill } from '../interfaces/role-skill'
 import {
   type TradeProfile, needsTradeUnlock, tradeCities, tradeCityMaster, tradeMasters, tradeRoles, tradeGoods,
-  isTradeGoodUnlocked, tradeInvestment, tradeRoleTier, tradeRoleTiers,
+  isTradeUnlockEnabled, tradeGoodPrestige, tradeRoleTier, tradeRoleTiers, tradeStationPrestige, wulinyuan,
 } from '../interfaces/trade-profile'
 import { toSimplified } from './chinese'
 import { tradeHelpFor } from './trade-help'
@@ -17,7 +17,7 @@ const aliases: Record<string, string> = {
   发射中心: '阿妮塔发射中心', 海角: '海角城', 云岫: '云岫桥基地', 云岫桥: '云岫桥基地',
   汇流: '汇流塔', 远星: '远星大桥', 栖羽: '栖羽站', 岚心: '岚心城', 塔图: '塔图站',
   黑月: '黑月游乐城', 游乐城: '黑月游乐城', 贡露: '贡露城', 维蒂: '维蒂林场',
-  林场: '维蒂林场', 铁山: '铁山城', 雪金: '雪金城',
+  林场: '维蒂林场', 铁山: '铁山城', 雪金: '雪金城', 武林: wulinyuan,
 }
 
 function tokens(args: string) {
@@ -62,39 +62,40 @@ export function formatTradeList(p: TradeProfile, command: string, args: string):
   if (command !== '跑商商品' && command !== '跑商乘员') throw new Error('没认出这条指令。发「跑商配置帮助」看用法。')
   const words = tokens(args)
   if (command === '跑商乘员' && words.length === 1 && words[0] === '议价') {
-    const groups = {
-      buyStep: '砍价幅度', sellStep: '抬价幅度', buyRate: '砍价成功率', sellRate: '抬价成功率',
-      buyCount: '砍价次数', sellCount: '抬价次数', firstRate: '首次成功率',
-      afterFailRate: '失败后成功率', failDiscount: '失败减耗',
-    }
-    return ['议价乘员 · 名字后是当前跑商档位', ...Object.entries(groups).map(([key, label]) => {
-      const names = Object.entries(haggleSkills).filter(([, skills]) => skills.some(skill => key in skill))
-        .map(([name]) => name + tradeRoleTier(name, p.roles[name] ?? (p.maxRoles ? 5 : 0)))
-      return label + '　' + names.join('、')
-    })].join('\n')
+    const haggleNames = (key: keyof (typeof haggleSkills)[string][number]) => Object.entries(haggleSkills)
+      .filter(([, skills]) => skills.some(skill => key in skill))
+      .map(([name]) => name + tradeRoleTier(name, p.roles[name] ?? (p.maxRoles ? 5 : 0))).join('、')
+    return '议价乘员 · 名字后是当前跑商档位' +
+      '\n砍价幅度　' + haggleNames('buyStep') +
+      '\n抬价幅度　' + haggleNames('sellStep') +
+      '\n砍价成功率　' + haggleNames('buyRate') +
+      '\n抬价成功率　' + haggleNames('sellRate') +
+      '\n砍价次数　' + haggleNames('buyCount') +
+      '\n抬价次数　' + haggleNames('sellCount') +
+      '\n首次成功率　' + haggleNames('firstRate') +
+      '\n失败后成功率　' + haggleNames('afterFailRate') +
+      '\n失败减耗　' + haggleNames('failDiscount')
   }
   if (!words.length) return '想查哪个交易站？\n' + tradeCities.join('、') + '\n查七号自由港就发「' + command + ' 7港」。'
   if (words.length !== 1) throw new Error('一次查一个站，比如「' + command + ' 7港」。')
   const city = station(words[0])
   if (command === '跑商乘员') {
-    return [city + '相关乘员 · 名字后面是已生效的跑商档位', ...relatedRoles(p, city),
-      '各档技能都列在这里。议价另查「跑商乘员 议价」。'].join('\n')
+    const roleList = relatedRoles(p, city).join('\n')
+    return city + '相关乘员 · 名字后面是已生效的跑商档位\n' + roleList +
+      '\n各档技能都列在这里。议价另查「跑商乘员 议价」。'
   }
-  // 编号始终按本站完整商品表排列，示例只选能改解锁状态的商品。
-  const editable: number[] = []
-  const rows = tradeGoods[city].map((name, i) => {
+  const prestige = tradeStationPrestige(p, city)
+  const goodsList = tradeGoods[city].map((name, i) => {
     const key = city + '/' + name
-    let state = '常驻'
-    if (needsTradeUnlock(city, name)) {
-      editable.push(i + 1)
-      state = isTradeGoodUnlocked(p, key) ? '已解锁' : '未解锁'
-    }
+    const required = tradeGoodPrestige[key]
+    const manual = needsTradeUnlock(city, name)
+    const missing = []
+    if (!isTradeUnlockEnabled(p, key)) missing.push('未解锁')
+    if (required > prestige) missing.push('需声望' + required + '级')
+    const state = missing.length ? missing.join('，') : manual || required ? '已解锁' : '常驻'
     return `${i + 1}. ${name} · ${state} · 投资${p.investments[key] ?? '—'} · 实测${p.buyLots[key] ?? '—'}`
-  })
-  if (!editable.length) return [city + '商品 · 全部常驻，— 表示没填', ...rows].join('\n')
-  const example = city + ' ' + editable.slice(0, 3).map((n, i, ids) => i === ids.length - 1 ? -n : n).join(' ')
-  return [city + '商品 · — 表示没填', ...rows,
-    '按编号改解锁，比如「跑商解锁 ' + example + '」。'].join('\n')
+  }).join('\n')
+  return city + '商品 · — 表示没填\n' + goodsList
 }
 
 function numberIn(value: string, min: number, max: number, label: string) {
@@ -123,56 +124,6 @@ export function parseTradeQuery(args: string): { from?: string; maxRestock?: num
   return result
 }
 
-function editGoods(profile: TradeProfile, command: string, words: string[]) {
-  const unlock = command === '跑商解锁'
-  const investment = command === '跑商投资'
-  const field = unlock ? profile.unlocked : investment ? profile.investments : profile.buyLots
-  let city = ''
-  let needsGoods = false
-  const missingGoods = () => new Error(city + '后面还要填' + (unlock ? '商品名或编号。' : investment ? '商品名和投资等级。' : '商品名和实测货量。'))
-  for (let i = 0; i < words.length; i++) {
-    let word = words[i]
-    const nextCity = cityName(word)
-    if (tradeCities.includes(nextCity)) {
-      if (needsGoods) throw missingGoods()
-      city = nextCity
-      needsGoods = true
-      continue
-    }
-    if (unlock && (word === '全商品解锁' || word === '默认商品')) {
-      profile.allUnlocked = word === '全商品解锁'
-      for (const key of Object.keys(profile.unlocked)) delete profile.unlocked[key]
-      continue
-    }
-    if (!city) {
-      const example = unlock ? '7港 7 8 -9' : investment ? '修格里 红茶5' : '修格里 红茶120'
-      throw new Error(`先写交易站，再写商品，比如「${command} ${example}」。`)
-    }
-    if (words[i + 1] === '默认' || (!unlock && /^\d+$/.test(words[i + 1]))) word += words[++i]
-    const reset = word.endsWith('默认')
-    const match = /^(.*?)(\d+)$/.exec(word)
-    const inputName = reset ? word.slice(0, -2) : unlock ? word.replace(/^(?:未解锁|锁定|解锁|[+-])/, '') : match?.[1]
-    // 简繁表会将“混凝土”的“混”转为“溷”。两边统一转换，落库始终用原名。
-    const list = tradeGoods[city]
-    const product = unlock && /^\d+$/.test(inputName)
-      ? list[numberIn(inputName, 1, list.length, city + '商品编号') - 1]
-      : list.find(name => name === inputName || toSimplified(name) === inputName)
-    if (!product)
-      throw new Error(`检查一下商品名${unlock ? '' : '和数值'}。发「跑商商品 ${city}」看本站卖哪些货。`)
-    const key = city + '/' + product
-    if (reset) delete field[key]
-    else if (unlock) {
-      const unlocked = !/^(?:未解锁|锁定|-)/.test(word)
-      if (needsTradeUnlock(city, product)) profile.unlocked[key] = unlocked
-      else if (unlocked) delete profile.unlocked[key]
-      else throw new Error(city + '的「' + product + '」是常驻商品，不能锁定。整条都没保存。发「跑商商品 ' + city + '」查看编号。')
-    } else if (investment) profile.investments[key] = numberIn(match[2], 0, tradeInvestment.maxLevel, '投资等级')
-    else profile.buyLots[key] = numberIn(match[2], 1, 9999, '实测货量')
-    needsGoods = false
-  }
-  if (needsGoods) throw missingGoods()
-}
-
 function editExcluded(profile: TradeProfile, word: string) {
   if (word === '清空') {
     profile.excluded = []
@@ -185,7 +136,7 @@ function editExcluded(profile: TradeProfile, word: string) {
 
 function roleName(name: string) {
   const role = tradeRoles.find(role => role.replace(/·/g, '') === name.replace(/·/g, ''))
-  if (role && !tradeRoleTiers[role]) throw new Error(role + '的共振目前不影响普通双城跑商，无需设置。这条指令没有保存。')
+  if (role && !tradeRoleTiers[role]) throw new Error(role + '的共振目前不影响跑商，无需设置。这条指令没有保存。')
   return role
 }
 
@@ -212,7 +163,6 @@ function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
   if (/^(排除|恢复)/.test(word)) return editExcluded(profile, word)
   const count = books(word)
   if (count !== undefined) { profile.maxRestock = count; return }
-  if (word === '全商品解锁' || word === '默认商品') return editGoods(profile, '跑商解锁', [word])
   if (/^红茶(?:战争)?[开关]$/.test(word)) { profile.redTea = word.endsWith('开'); return }
   if (match) {
     const [, name, raw, unit] = match
@@ -235,9 +185,6 @@ function editSetting(profile: TradeProfile, word: string, rolesOnly: boolean) {
         return Number(raw)
       }
       switch (name) {
-        case '加购': case '全局加购': case '全交易所进货量提升':
-          profile.globalBonus = numberIn(raw, 0, tradeInvestment.maxGlobalPercent, '全交易所进货量提升')
-          return
         case '砍': case '砍价': profile.bargainPercent = percent(); return
         case '抬': case '抬价': profile.raisePercent = percent(); return
         case '议价': profile.bargainPercent = profile.raisePercent = percent(); return
@@ -257,8 +204,7 @@ export function parseTradeEdit(profile: TradeProfile, command: string, args: str
     ...profile, prestige: { ...profile.prestige }, roles: { ...profile.roles }, excluded: [...profile.excluded],
     unlocked: { ...profile.unlocked }, investments: { ...profile.investments }, buyLots: { ...profile.buyLots },
   }
-  if (['跑商解锁', '跑商投资', '跑商货量'].includes(command)) editGoods(draft, command, words)
-  else if (command === '跑商排除') words.forEach(word => editExcluded(draft, word))
+  if (command === '跑商排除') words.forEach(word => editExcluded(draft, word))
   else if (command === '跑商设置' || command === '跑商共振') {
     for (let i = 0; i < words.length; i++) {
       let word = words[i]

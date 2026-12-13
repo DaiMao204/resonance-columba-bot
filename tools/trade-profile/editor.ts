@@ -1,6 +1,7 @@
 import {
-  createTradeProfile, isTradeGoodUnlocked, needsTradeUnlock, tradeCities, tradeCityMaster, tradeGoods, tradeInvestment, tradeMasters,
-  tradeRoleTier, tradeRoleTiers, visibleRoleLevels, type TradeProfile,
+  createTradeProfile, isTradeUnlockEnabled, needsTradeUnlock, tradeCities, tradeCityMaster, tradeGoodPrestige, tradeGoods, tradeInvestment,
+  tradeMasters, tradeRoleTier, tradeRoleTiers, tradeStationPrestige, visibleRoleLevels, wulinyuan, type TradeProfile,
+  wulinyuanUpgrades, type WulinyuanUpgrade,
 } from '../../src/interfaces/trade-profile'
 import { encodeTradeCode, decodeTradeCode, splitTradeLink } from '../../src/utils/trade-code'
 import { haggleCost, haggleRules, successRate } from '../../src/utils/trade-haggle'
@@ -17,6 +18,7 @@ const dialog = el('codeDialog') as HTMLDialogElement
 const code = el('code') as HTMLTextAreaElement
 const numbers = ['maxLot', 'maxRestock', 'defaultPrestige', 'globalBonus', 'tradeLevel', 'bargainPercent', 'raisePercent'] as const
 const switches = ['maxRoles', 'allUnlocked', 'redTea'] as const
+const upgradeKeys = Object.keys(wulinyuanUpgrades) as WulinyuanUpgrade[]
 const fields = ['prestige', 'roles', 'unlocked', 'investments', 'buyLots'] as const
 type Field = typeof fields[number]
 let dirty = false
@@ -66,6 +68,19 @@ function make(tag: 'div' | 'label' | 'strong', className = '', text = '') {
 }
 
 function renderCitiesAndRoles() {
+  for (const key of upgradeKeys) {
+    const { label, max } = wulinyuanUpgrades[key]
+    const wrapper = make('label', '', label)
+    const node = document.createElement('input')
+    node.id = 'wu-' + key
+    node.type = 'number'
+    node.inputMode = 'numeric'
+    node.min = '0'
+    node.max = String(max)
+    node.placeholder = '0～' + max
+    wrapper.append(node)
+    el('wulinyuanUpgrades').append(wrapper)
+  }
   for (const master of tradeMasters) {
     const group = make('div', 'master')
     const title = make('label', 'row', master + '声望')
@@ -76,7 +91,7 @@ function renderCitiesAndRoles() {
       const box = document.createElement('input')
       box.type = 'checkbox'
       box.dataset.city = name
-      label.append(box, name)
+      label.append(box, name === wulinyuan ? name + '（活动期间）' : name)
       stations.append(label)
     }
     group.append(title, stations)
@@ -102,11 +117,19 @@ function renderGoods(suggestions: Record<string, number>) {
       const row = make('div', 'item')
       const name = make('div')
       name.append(make('strong', '', good))
+      const required = tradeGoodPrestige[key]
+      if (required) {
+        const hint = make('div', 'requires-prestige', '声望 ' + required + ' 级')
+        hint.dataset.prestige = String(required)
+        name.append(hint)
+      }
       row.append(name)
       if (needsTradeUnlock(city, good)) {
-        const sale = make('label', '', '解锁')
+        const sale = make('label', '', city === wulinyuan ? '任务解锁' : '解锁')
         sale.append(choice('unlocked', key))
         row.append(sale)
+      } else if (required) {
+        row.append(make('div', 'by-prestige'))
       } else {
         row.append(make('div', 'always-open', '已解锁'))
       }
@@ -171,6 +194,10 @@ function readProfile(): TradeProfile {
   const profile = createTradeProfile()
   for (const key of numbers) profile[key] = input(key).valueAsNumber
   for (const key of switches) profile[key] = input(key).checked
+  for (const key of upgradeKeys) {
+    const value = input('wu-' + key).valueAsNumber
+    if (value > 0) (profile.wulinyuan ??= {})[key] = value
+  }
   // 页面按主城分组，档案码仍按站点字典顺序输出。
   const excluded = new Set(Array.from(form.querySelectorAll<HTMLInputElement>('[data-city]:not(:checked)'), n => n.dataset.city!))
   profile.excluded = tradeCities.filter(city => excluded.has(city))
@@ -205,6 +232,13 @@ function showHaggle(p: TradeProfile) {
 function summarize() {
   const p = readProfile()
   showHaggle(p)
+  const prestige = tradeStationPrestige(p, wulinyuan)
+  for (const hint of form.querySelectorAll<HTMLElement>('[data-prestige]')) {
+    const locked = prestige < Number(hint.dataset.prestige)
+    hint.classList.toggle('locked', locked)
+    const state = hint.closest('.item')!.querySelector('.by-prestige')
+    if (state) state.textContent = locked ? '声望不足' : '已解锁'
+  }
   const items = new Set([p.unlocked, p.investments, p.buyLots].flatMap(map => Object.keys(map)))
   el('countCities').textContent = (tradeCities.length - p.excluded.length) + ' / ' + tradeCities.length
   el('books').textContent = Number.isInteger(p.maxRestock) ? p.maxRestock + ' 本' : '待填写'
@@ -231,6 +265,7 @@ function load(profile: TradeProfile, message = '', suggestions: Record<string, n
     message += '\n旧档案里的全交易所进货量提升超过了铁盟币投资上限，已按 56% 填写。'
   }
   for (const key of switches) input(key).checked = profile[key]
+  for (const key of upgradeKeys) input('wu-' + key).value = String(profile.wulinyuan?.[key] ?? '')
   for (const node of form.querySelectorAll<HTMLInputElement>('[data-city]')) {
     node.checked = !profile.excluded.includes(node.dataset.city!)
   }
@@ -239,7 +274,7 @@ function load(profile: TradeProfile, message = '', suggestions: Record<string, n
     const name = node.dataset.name!
     const value = profile[key][name]
     if (key === 'unlocked') {
-      node.value = isTradeGoodUnlocked(profile, name) ? '1' : '0'
+      node.value = isTradeUnlockEnabled(profile, name) ? '1' : '0'
       if (value != null) node.dataset.saved = node.value
     } else {
       node.value = value == null ? '' : String(key === 'roles' ? tradeRoleTier(name, Number(value)) : Number(value))
@@ -256,7 +291,8 @@ function load(profile: TradeProfile, message = '', suggestions: Record<string, n
 function bindPreset(button: HTMLButtonElement) {
   const name = button.dataset.preset as keyof typeof tradePresets
   const preset = tradePresets[name]
-  button.querySelector('small')!.textContent = preset.maxLot + ' 仓 · ' + (tradeCities.length - preset.excluded.length) + ' 站'
+  const permanent = tradeCities.filter(city => city !== wulinyuan && !preset.excluded.includes(city))
+  button.querySelector('small')!.textContent = preset.maxLot + ' 仓\n' + permanent.length + ' 个常驻站'
   button.onclick = () => {
     // 连续试选多档时，撤销始终回到试选前的表单，包括 Maa 读取的参考货量。
     beforePreset ??= {
@@ -426,9 +462,9 @@ function openCode(command = '') {
   code.value = command
   el('codeTitle').textContent = command ? 'QQ 跑商导入指令' : '导入已有档案'
   el('hint').textContent = command
-    ? '整条指令发到授权群后，群友能看到你的跑商设置。只有跑商管理员能私聊导入。预览没问题，5 分钟内在原聊天里回「跑商导入 确认」。确认后会覆盖旧档案，再发「我的行情」查路线。'
-    : '粘贴机器人发的完整配置链接、「跑商导入」指令或 R1. 开头的档案码。群里发「跑商导出」后，如果收到公开提醒，愿意公开设置再发「跑商导出 确认」获取档案码。'
-  el('status').textContent = command ? '共 ' + command.length + ' 个字符。' + (command.length > 1000 ? '如果 QQ 发不出去，试试少填几项，导入后再用指令补上。' : '') : ''
+    ? '整条指令发到授权群后，群友能看到你的设置。仅跑商管理员可私聊导入。核对预览后，5 分钟内在原聊天回「跑商导入 确认」覆盖旧档。代改时两次都要先 @ 同一玩家。发「我的行情」查路线。'
+    : '发「跑商导出」后，粘贴回复的整条指令。也可粘贴完整配置链接或 R1. 开头的档案码。群内导出会公开设置。'
+  el('status').textContent = command ? '共 ' + command.length + ' 个字符。' + (command.length > 1000 ? '如果 QQ 发不出去，可把部分城市声望、乘员共振留到导入后用指令补上。' : '') : ''
   el('act').textContent = command ? '复制指令' : '载入本页'
   dialog.showModal()
 }

@@ -1,12 +1,13 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const path = require('node:path')
 const { buildSync } = require('esbuild')
 
 // Load the actual parser and city/role/product tables without starting Koishi.
 const source = buildSync({
   stdin: {
-    contents: "export * from './utils/trade-commands'; export * from './interfaces/trade-profile'",
+    contents: "export * from './utils/trade-commands'; export * from './interfaces/trade-profile'; export * from './utils/trade-code'",
     resolveDir: path.resolve(__dirname, '../src'), loader: 'ts',
   },
   bundle: true, platform: 'node', format: 'cjs', write: false, logLevel: 'silent',
@@ -14,15 +15,17 @@ const source = buildSync({
 const bundle = { exports: {} }
 new Function('module', 'require', source)(bundle, require)
 const { parseTradeEdit: edit, parseTradeQuery: query, formatTradeList: list, createTradeProfile: fresh,
-  tradeCityMaster, tradeRoles, tradeRoleTiers, tradeGoods, needsTradeUnlock } = bundle.exports
+  tradeCityMaster, tradeRoles, tradeRoleTiers, tradeGoods, tradeGoodPrestige, needsTradeUnlock, isTradeGoodUnlocked,
+  encodeTradeCode, decodeTradeCode } = bundle.exports
+const imported = settings => decodeTradeCode(encodeTradeCode({ ...fresh(), ...settings }))
 
 test('batch settings accept common QQ separators, aliases and traditional text', () => {
   const first = edit(fresh(), '跑商设置', '仓600 全城10 7港20 3书')
   assert.deepEqual(first.prestige, { 七号自由港: 20 })
-  const second = edit(first, '跑商设置', '貨倉 ８００，铁盟声望18级、全局加购15%\n0书;红茶战争开')
+  const second = edit(first, '跑商设置', '貨倉 ８００，铁盟声望18级、0书\n红茶战争开')
   assert.equal(second.maxLot, 800)
   assert.equal(second.maxRestock, 0)
-  assert.equal(second.globalBonus, 15)
+  assert.equal(second.globalBonus, first.globalBonus)
   assert.equal(second.redTea, true)
   assert.deepEqual(second.prestige, { 七号自由港: 20, 修格里城: 18 })
   const third = edit(second, '跑商设置', '容量=301 全城12 荒原6 议价12% 抬价0 贸易等级 30级 红茶关')
@@ -68,91 +71,112 @@ test('resonance edits preserve actual levels and explicit zero, support named ex
   assert.equal(initial.roles.朱利安, 3)
 })
 
-test('per-station overrides distinguish locked, zero, absent and measured quantity', () => {
-  let p = edit(fresh(), '跑商解锁', '全商品解锁 修格里 -发动机 +红茶')
-  assert.equal(p.allUnlocked, true)
-  assert.deepEqual(p.unlocked, { '修格里城/发动机': false })
-  p = edit(p, '跑商投资', '修格里/红茶0 发动机3 铁盟 弹丸加速装置20')
-  assert.deepEqual(p.investments, { '修格里城/红茶': 0, '修格里城/发动机': 3, '铁盟哨站/弹丸加速装置': 20 })
-  p = edit(p, '跑商货量', '修格里 红茶 120 铁盟 弹丸加速装置 30')
-  p = edit(p, '跑商货量', '修格里 红茶默认')
-  assert.deepEqual(p.buyLots, { '铁盟哨站/弹丸加速装置': 30 })
-  assert.equal(p.investments['修格里城/红茶'], 0)
-  p = edit(p, '跑商解锁', '默认商品')
-  assert.deepEqual(p.unlocked, {})
-  assert.equal(p.allUnlocked, false)
+test('配置页导入的商品记录在 QQ 修改其他字段后保持不变', () => {
+  const settings = {
+    globalBonus: 15, allUnlocked: true, unlocked: { '修格里城/发动机': false },
+    investments: { '修格里城/红茶': 0, '修格里城/发动机': 3, '铁盟哨站/弹丸加速装置': 20 },
+    buyLots: { '铁盟哨站/弹丸加速装置': 30 },
+  }
+  const p = imported(settings)
+  assert.deepEqual(p, { ...fresh(), ...settings })
+  let updated = edit(p, '跑商设置', '仓600 全城20 红茶开')
+  updated = edit(updated, '跑商共振', '满共振 朱利安3')
+  updated = edit(updated, '跑商排除', '海角')
+  for (const [key,value] of Object.entries(settings)) assert.deepEqual(updated[key], value, key)
+  assert.match(list(updated, '跑商商品', '修格里'), /发动机 · 未解锁 · 投资3 · 实测—/)
+  assert.match(list(updated, '跑商商品', '修格里'), /红茶 · 常驻 · 投资0 · 实测—/)
+  assert.match(list(updated, '跑商商品', '铁盟'), /弹丸加速装置 · .*投资20 · 实测30/)
 })
 
-test('lists show only one station and unlock numbers follow that exact station order', () => {
+test('按站查询商品只读，保留编号、状态和配置页填入的数值', () => {
   for (const command of ['跑商商品', '跑商乘员']) {
     const overview = list(fresh(), command, '')
     for (const city of Object.keys(tradeGoods)) assert.ok(overview.includes(city))
     assert.throws(() => list(fresh(), command, '7港 海角'))
-    assert.throws(() => list(fresh(), command, '武林源'))
+    assert.equal(list(fresh(), command, '武林'), list(fresh(), command, '武林源'))
   }
   for (const [city, names] of Object.entries(tradeGoods)) {
     const shown = list(fresh(), '跑商商品', city)
+    assert.doesNotMatch(shown, /跑商解锁|跑商货量|跑商投资|按编号改解锁/)
+    assert.equal(shown.split('\n').length, names.length + 1)
     for (const [i, name] of names.entries()) {
-      const editable = needsTradeUnlock(city, name)
-      assert.ok(shown.includes((i + 1) + '. ' + name + ' · ' + (editable ? '未解锁' : '常驻')), city + name)
-      const changed = edit(fresh(), '跑商解锁', city + ' ' + (i + 1))
-      assert.deepEqual(changed.unlocked, editable ? { [city + '/' + name]: true } : {})
+      const manual = needsTradeUnlock(city, name)
+      const level = tradeGoodPrestige[city + '/' + name]
+      const state = [manual && '未解锁', level && '需声望' + level + '级'].filter(Boolean).join('，') || '常驻'
+      assert.ok(shown.includes((i + 1) + '. ' + name + ' · ' + state + ' · 投资— · 实测—'), city + name)
     }
-    if (!names.some(name => needsTradeUnlock(city, name))) {
-      assert.doesNotMatch(shown, /跑商解锁|估/)
-      continue
-    }
-    const example = shown.match(/「跑商解锁 ([^」]+)」/)?.[1]
-    assert.ok(example?.startsWith(city + ' '), city)
-    const changed = edit(fresh(), '跑商解锁', example)
-    assert.equal(Object.keys(changed.unlocked).length, example.split(' ').length - 1)
   }
-  let p = edit(fresh(), '跑商解锁', '7港 7 8 -9 修格里 -1 +红茶')
-  assert.deepEqual(p.unlocked, {
-    '七号自由港/桦石发财树': true, '七号自由港/石墨烯': true, '七号自由港/人工晶花': false,
-    '修格里城/发动机': false,
+  const p = imported({
+    unlocked: { '七号自由港/桦石发财树': true, '七号自由港/石墨烯': true, '七号自由港/人工晶花': false, '修格里城/发动机': false },
+    investments: { '七号自由港/坚果': 0 }, buyLots: { '七号自由港/坚果': 234 },
   })
-  p = edit(p, '跑商投资', '7港 坚果0')
-  p = edit(p, '跑商货量', '7港 坚果234')
+  const before = JSON.parse(JSON.stringify(p))
   const shown = list(p, '跑商商品', '7港')
   assert.match(shown, /2\. 坚果 · 常驻 · 投资0 · 实测234/)
   assert.match(shown, /7\. 桦石发财树 · 已解锁/)
   assert.match(shown, /9\. 人工晶花 · 未解锁/)
-  assert.doesNotMatch(shown, /估|公共设置/)
-  const all = edit(p, '跑商解锁', '全商品解锁')
-  assert.match(list(all, '跑商商品', '7港'), /9\. 人工晶花 · 已解锁/)
-  assert.match(list(edit(all, '跑商解锁', '默认商品'), '跑商商品', '7港'), /7\. 桦石发财树 · 未解锁/)
-  assert.doesNotMatch(shown, /发动机/)
-  const before = JSON.parse(JSON.stringify(p))
-  for (const n of ['0', '11', '123', '-123', '9999999999999999']) {
-    assert.throws(() => edit(p, '跑商解锁', '7港 -7 ' + n), /商品编号/)
-    assert.deepEqual(p, before)
-  }
-  assert.equal(edit(p, '跑商解锁', '7港 9默认').unlocked['七号自由港/人工晶花'], undefined)
-})
-
-test('常驻商品不能锁定，混合指令整条回滚，显式开放或恢复默认可清除旧记录', () => {
-  const p = edit(fresh(), '跑商解锁', '修格里 -发动机')
-  p.unlocked['七号自由港/海盐'] = false
-  const before = JSON.parse(JSON.stringify(p))
-  assert.match(list(p, '跑商商品', '7港'), /3\. 海盐 · 常驻/)
-  for (const word of ['-3', '-海盐', '未解锁海盐', '锁定3']) {
-    assert.throws(() => edit(p, '跑商解锁', '全商品解锁 7港 -7 ' + word), /海盐.*常驻.*不能锁定.*没保存.*「跑商商品 七号自由港」/)
-    assert.deepEqual(p, before)
-  }
-  for (const word of ['3', '+3', '解锁海盐', '3默认', '海盐默认']) {
-    assert.deepEqual(edit(p, '跑商解锁', '7港 ' + word).unlocked, { '修格里城/发动机': false })
-  }
+  assert.doesNotMatch(shown, /估|公共设置|发动机/)
   assert.deepEqual(p, before)
+  const all = imported({ allUnlocked: true })
+  assert.match(list(all, '跑商商品', '7港'), /9\. 人工晶花 · 已解锁/)
+  assert.match(list(fresh(), '跑商商品', '7港'), /7\. 桦石发财树 · 未解锁/)
 })
 
-test('全交易所进货量提升可用游戏原名和旧指令设置，不改变各站单品投资', () => {
-  const p = edit(fresh(), '跑商投资', '修格里 发动机3')
-  assert.equal(edit(p, '跑商设置', '加购56%').globalBonus, 56)
-  assert.throws(() => edit(p, '跑商设置', '加购57%'), /56/)
+test('编辑器整段读写商品、乘员和议价名单，不再暴露旧商品编辑指令', () => {
+  const { scanTs } = require('../tools/copy-editor/typescript.cjs')
+  const file = 'src/utils/trade-commands.ts'
+  const code = fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8')
+  const rows = scanTs(file, code)
+  const replies = rows.filter(r => r.fn === 'formatTradeList' && !r.binding)
+  const haggle = replies.filter(r => r.guards.some(g => g.includes("words[0]==='议价'")))
+  assert.equal(haggle.length, 1)
+  assert.equal(haggle[0].text.split('\n').length, 10)
+  const members = replies.filter(r => r.guards.includes("command==='跑商乘员'"))
+  assert.equal(members.length, 1)
+  assert.match(members[0].text, /\{城市\}.*\n\{乘员列表\}\n.*跑商乘员 议价/)
+  const goods = replies.filter(r => r.text.includes('{商品列表}'))
+  assert.equal(goods.length, 1)
+  const [entry] = goods
+  assert.match(entry.text, /^\{城市\}.*\n\{商品列表\}$/)
+  assert.deepEqual(entry.optionalVariables, [])
+  assert.throws(() => entry.encode('{城市}商品\n{商品列表}\n{示例}'))
+  const shortened = '{城市}商品\n{商品列表}'
+  const edited = code.slice(0, entry.start) + entry.encode(shortened) + code.slice(entry.end)
+  const restored = scanTs(file, edited).find(r => r.text === shortened)
+  const reinserted = edited.slice(0, restored.start) + restored.encode(entry.text) + edited.slice(restored.end)
+  assert.deepEqual(scanTs(file, reinserted).map(row => row.text), rows.map(row => row.text))
+  assert.ok(rows.every(r => r.fn !== 'editGoods' && !/跑商解锁|跑商货量|跑商投资/.test(r.text)))
+})
+
+test('旧商品指令不能通过名称、编号、批量或恢复默认方式改写档案', () => {
+  const p = imported({
+    allUnlocked: true, unlocked: { '修格里城/发动机': false },
+    investments: { '修格里城/发动机': 2 }, buyLots: { '修格里城/红茶': 120 },
+  })
+  const before = JSON.parse(JSON.stringify(p))
+  for (const [command, cases] of Object.entries({
+    跑商解锁: ['全商品解锁', '默认商品', '7港 7 8 -9', '修格里 +发动机', '修格里 发动机默认'],
+    跑商投资: ['修格里 发动机3', '修格里 发动机默认', '修格里 发动机2 铁盟 弹丸加速装置20'],
+    跑商货量: ['修格里 红茶 121', '修格里 红茶默认', '武林 龙井茶21'],
+  })) {
+    for (const args of cases) {
+      assert.throws(() => edit(p, command, args), /没认出这条指令/)
+      assert.deepEqual(p, before)
+    }
+  }
+})
+
+test('跑商设置禁用解锁开关和投资加购别名，混入合法设置时整条拒绝', () => {
+  const p = imported({ globalBonus: 15, unlocked: { '修格里城/发动机': true } })
+  const before = JSON.parse(JSON.stringify(p))
+  const disabled = ['全商品解锁', '默认商品', '全商品解鎖', '全局加購３％']
   for (const field of ['全交易所进货量提升', '加购', '全局加购']) {
-    const result = edit(p, '跑商设置', field + '3%')
-    assert.deepEqual(result, { ...p, globalBonus: 3 })
+    disabled.push(field + '3%', field + ' 56', field + '0')
+  }
+  for (const word of disabled) {
+    assert.throws(() => edit(p, '跑商设置', word), /没认出这条设置/)
+    assert.throws(() => edit(p, '跑商设置', '仓800 7港18 ' + word + ' 贸易60'), /没认出这条设置/)
+    assert.deepEqual(p, before)
   }
 })
 
@@ -176,17 +200,6 @@ test('乘员列表只显示跑商生效档位，保留档案内的实际共振�
   }
 })
 
-test('漏填站名时示例能直接执行，只有解锁可以填商品编号', () => {
-  for (const [command, hint] of [['跑商解锁', '商品名或编号'], ['跑商投资', '商品名和投资等级'], ['跑商货量', '商品名和实测货量']]) {
-    assert.throws(() => edit(fresh(), command, '7港'), new RegExp(hint))
-    assert.throws(() => edit(fresh(), command, '未知'), error => {
-      const example = error.message.match(/「([^」]+)」/)?.[1]
-      assert.ok(example?.startsWith(command + ' '))
-      assert.doesNotThrow(() => edit(fresh(), command, example.slice(command.length + 1)))
-      return true
-    })
-  }
-})
 
 test('exclude and restore operate on stations and query overrides remain optional', () => {
   let p = edit(fresh(), '跑商设置', '排除海角城')
@@ -198,19 +211,43 @@ test('exclude and restore operate on stations and query overrides remain optiona
   assert.deepEqual(query(''), {})
   assert.deepEqual(query('7港 3书'), { from: '七号自由港', maxRestock: 3 })
   assert.deepEqual(query('0书 从铁盟出发'), { from: '铁盟哨站', maxRestock: 0 })
-  for (const args of ['7港 港', '1书 2书', '11书', '武林源', '不存在']) assert.throws(() => query(args))
+  for (const args of ['7港 港', '1书 2书', '11书', '不存在']) assert.throws(() => query(args))
+})
+
+test('武林源和武林都可指定起点、排除恢复和修改乘员，导入的商品任务与声望分别保存', () => {
+  for (const city of ['武林源', '武林']) {
+    assert.deepEqual(query('从' + city + '出发 2书'), { from: '武林源', maxRestock: 2 })
+    const disabled = edit(fresh(), '跑商排除', city)
+    assert.deepEqual(disabled.excluded, ['武林源'])
+    assert.deepEqual(edit(disabled, '跑商设置', '恢复' + city), fresh())
+    assert.deepEqual(edit(disabled, '跑商排除', '-' + city), fresh())
+  }
+  let p = edit(imported({
+    unlocked: { '武林源/龙井茶': true, '武林源/明前龙井': true },
+    investments: { '武林源/龙井茶': 4 }, buyLots: { '武林源/龙井茶': 21 },
+  }), '跑商设置', '武林声望6 蓝鹊儿4 美琪5')
+  assert.match(list(p, '跑商乘员', '武林'), /蓝鹊儿4 .*特产.*减税/)
+  assert.match(list(p, '跑商乘员', '武林源'), /美琪4 .*家用机器人/)
+  assert.match(list(p, '跑商商品', '武林'), /龙井茶 · 需声望7级 · 投资4 · 实测21/)
+  assert.equal(isTradeGoodUnlocked(p, '武林源/龙井茶'), false)
+  assert.equal(isTradeGoodUnlocked(p, '武林源/明前龙井'), true)
+  p = edit(p, '跑商设置', '武林源7')
+  assert.equal(isTradeGoodUnlocked(p, '武林源/龙井茶'), true)
+  assert.match(list(p, '跑商商品', '武林源'), /龙井茶 · 已解锁/)
 })
 
 test('all supported stations, goods and roles round-trip by their official names', () => {
   for (const [city, master] of Object.entries(tradeCityMaster)) {
     assert.equal(edit(fresh(), '跑商设置', city + '13').prestige[master], 13, city)
-    for (const goods of tradeGoods[city]) {
-      assert.equal(edit(fresh(), '跑商货量', city + ' ' + goods + '8').buyLots[city + '/' + goods], 8, city + goods)
-    }
+    const buyLots = Object.fromEntries(tradeGoods[city].map(goods => [city + '/' + goods, 8]))
+    const p = imported({ buyLots })
+    assert.deepEqual(p.buyLots, buyLots)
+    const shown = list(p, '跑商商品', city)
+    for (const goods of tradeGoods[city]) assert.ok(shown.split('\n').some(row => row.includes('. ' + goods + ' ·') && row.endsWith('实测8')), city + goods)
   }
   for (const name of tradeRoles) {
     if (tradeRoleTiers[name]) assert.equal(edit(fresh(), '跑商共振', name + '2').roles[name], 2, name)
-    else assert.throws(() => edit(fresh(), '跑商共振', name + '2'), /不影响普通双城/, name)
+    else assert.throws(() => edit(fresh(), '跑商共振', name + '2'), /不影响跑商/, name)
   }
 })
 
@@ -230,7 +267,7 @@ test('unknown tokens, malformed values and range violations reject the entire ed
       '抬疲劳101', '砍价疲劳 1.5', '抬疲劳2.0', '加购1.5%', '全城3.0', '7港 4.5', '1.5书',
       '20书', '满共振 随便', '恢复铁盟 __proto__3', '仓' + '0'.repeat(2001)],
     跑商共振: ['朱利安2 露比6', '仓600', '无不存在', '朱利安2.5', '砍价3.1'],
-    跑商排除: ['清空 不存在', '武林源'],
+    跑商排除: ['清空 不存在', '武林源 不存在'],
     跑商解锁: ['修格里 红茶 不存在', '全商品解锁 7港', '铁盟 修格里 红茶'],
     跑商货量: ['修格里 红茶0', '修格里 红茶10000', '铁盟 红茶120', '修格里 红茶1.5'],
     跑商投资: ['红茶5', '修格里 红茶21', '修格里 红茶-1', '修格里 红茶 1.5'],

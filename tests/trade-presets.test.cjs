@@ -8,7 +8,7 @@ const source = buildSync({
     contents: `
       export { tradePresets } from './tools/trade-profile/presets'
       export { encodeTradeCode, decodeTradeCode } from './src/utils/trade-code'
-      export { planPersonalRoutes } from './src/utils/personal-route'
+      export { planPersonalRoutes, planPublicRoutes } from './src/utils/personal-route'
       export { BotConfig } from './src/interfaces/player-config'
       export { createTradeProfile, isTradeGoodUnlocked, tradeCities, tradeCityMaster, tradeGoods } from './src/interfaces/trade-profile'
       export { PRODUCT_UNLOCK_CONDITIONS } from './src/data/products'
@@ -21,13 +21,13 @@ const source = buildSync({
 const entry = { exports: {} }
 new Function('module', 'exports', 'require', source)(entry, entry.exports, require)
 const { createTradeProfile, isTradeGoodUnlocked, tradePresets, tradeCities, tradeCityMaster, tradeGoods, PRODUCT_UNLOCK_CONDITIONS, BotConfig,
-  products_default, encodeTradeCode, decodeTradeCode, planPersonalRoutes } = entry.exports
+  products_default, encodeTradeCode, decodeTradeCode, planPersonalRoutes, planPublicRoutes } = entry.exports
 const { beginner, regular, graduate } = tradePresets
 const stations = p => tradeCities.filter(city => !p.excluded.includes(city))
 const startingCities = ['修格里城', '七号自由港', '曼德矿场']
 
-test('刚入坑按主线 1-10 后的三个交易站、初始四节车厢和贸易 1 级计算', () => {
-  assert.deepEqual(stations(beginner), startingCities)
+test('刚入坑保留主线 1-10 后的三个常驻站和武林源，初始四节车厢和贸易 1 级', () => {
+  assert.deepEqual(stations(beginner), [...startingCities, '武林源'])
   assert.equal(beginner.maxLot, 225)
   assert.equal(beginner.maxRestock, 3)
   assert.equal(beginner.defaultPrestige, 0)
@@ -55,6 +55,10 @@ test('毕业预设沿用国服当前行情，所有普通站点和商品都开�
   assert.equal(graduate.allUnlocked, true)
   assert.deepEqual(graduate.unlocked, {})
   for (const city of tradeCities) {
+    if (city === '武林源') {
+      for (const name of tradeGoods[city]) assert.ok(isTradeGoodUnlocked(graduate, city + '/' + name), name)
+      continue
+    }
     assert.equal(graduate.defaultPrestige, BotConfig.prestige[tradeCityMaster[city]], city)
     for (const name of tradeGoods[city]) assert.notEqual(BotConfig.productUnlockStatus[name], false, name)
   }
@@ -64,7 +68,7 @@ test('玩了一段时间包含五座主城和所属站点，共振和解锁留�
   assert.deepEqual([regular.maxLot, regular.tradeLevel, regular.defaultPrestige, regular.maxRestock], [600, 40, 10, 6])
   assert.deepEqual(stations(regular).sort(), [
     ...startingCities, '澄明数据中心', '阿妮塔发射中心', '铁盟哨站', '阿妮塔战备工厂',
-    '阿妮塔能源研究所', '荒原站', '淘金乐园',
+    '阿妮塔能源研究所', '荒原站', '淘金乐园', '武林源',
   ].sort())
   assert.equal(regular.maxRoles, false)
   assert.deepEqual(regular.roles, {})
@@ -103,7 +107,7 @@ const thresholds = {
   阿妮塔发射中心: ['阿妮塔发射中心', { 航天半导体: 320, 太阳电池阵: 160, 蜂窝防热烧蚀材料: 80, 高导热陶瓷: 40 }],
 }
 
-test('新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任务商品，毕业预设全开', () => {
+test('常驻站的新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任务商品，毕业预设全开', () => {
   const locked = {}
   for (const [city, [master, goods]] of Object.entries(thresholds)) {
     assert.equal(tradeCityMaster[city], master, city)
@@ -121,6 +125,7 @@ test('新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任�
     assert.equal(p.allUnlocked, p === graduate)
     assert.deepEqual(p.unlocked, {})
     for (const city of tradeCities) {
+      if (city === '武林源') continue
       for (const name of tradeGoods[city]) {
         const key = city + '/' + name
         assert.equal(isTradeGoodUnlocked(p, key), p === graduate || !Object.hasOwn(locked, key), key)
@@ -129,10 +134,67 @@ test('新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任�
   }
 })
 
-test('三份预设都能通过 QQ 指令无损回读，按基础报价只从已开放的城市和商品中选货', () => {
-  const quotes = values => Object.fromEntries(Object.entries(values || {}).filter(([, price]) => price > 0)
+test('武林源货物随声望解锁，龙井任务单独配置，全开不能绕过声望门槛', () => {
+  const available = (p, name) => isTradeGoodUnlocked(p, '武林源/' + name)
+  assert.equal(tradeCities.length, 21)
+  assert.equal(tradeGoods.武林源.length, 11)
+  for (const p of [createTradeProfile(), beginner, regular, graduate]) {
+    assert.ok(!p.excluded.includes('武林源'))
+    for (const name of ['笋干', '羽纸扇', '西湖醋鱼', '西湖藕粉', '叫化童鸡', '杭白菊']) assert.ok(available(p, name))
+    assert.equal(available(p, '龙井茶'), p === graduate)
+    assert.equal(available(p, '明前龙井'), p === graduate)
+  }
+  for (const [name, level] of Object.entries({ 临安山核桃: 2, 武林丝绸: 4, 龙井茶: 7, 家用机器人: 10 })) {
+    assert.equal(available({ ...graduate, prestige: { 武林源: level - 1 } }, name), false)
+    assert.equal(available({ ...graduate, prestige: { 武林源: level } }, name), true)
+    assert.equal(available({ ...graduate, defaultPrestige: level - 1 }, name), false)
+    assert.equal(available({ ...graduate, defaultPrestige: level }, name), true)
+  }
+})
+
+// 普通行情基准模拟活动关闭，价格表不含武林源的进货和收购报价。
+function basePrices(includeWulinyuan = false) {
+  const quotes = values => Object.fromEntries(Object.entries(values || {}).filter(([city, price]) => (includeWulinyuan || city !== '武林源') && price > 0)
     .map(([city, price]) => [city, { price }]))
-  const prices = Object.fromEntries(products_default.map(p => [p.name, { buy: quotes(p.buyPrices), sell: quotes(p.sellPrices) }]))
+  return Object.fromEntries(products_default.map(p => [p.name, { buy: quotes(p.buyPrices), sell: quotes(p.sellPrices) }]))
+}
+
+test('公共榜和无海榜的每档路线、装货、利润、疲劳和抬砍次数都与导入毕业档一致', () => {
+  const prices = basePrices()
+  const p = decodeTradeCode(encodeTradeCode(graduate))
+  const { standard, noCape } = planPublicRoutes(prices)
+  assert.equal(standard.bestByRestock.length, 7)
+  assert.equal(noCape.bestByRestock.length, 7)
+  assert.deepEqual(standard, planPersonalRoutes(prices, p))
+  assert.deepEqual(noCape, planPersonalRoutes(prices, { ...p, excluded: ['海角城', '汇流塔'] }))
+  assert.notDeepEqual(standard.routes[0], noCape.routes[0])
+})
+
+test('开市时毕业预设与公共、无海榜混排结果一致，三套预设都能跑武林源，也都能排除', () => {
+  const prices = basePrices()
+  const crossPrices = basePrices(true)
+  const { standard, noCape } = planPublicRoutes(prices, crossPrices)
+  const p = decodeTradeCode(encodeTradeCode(graduate))
+  assert.ok(standard.bestByRestock.some(route => route?.mixed))
+  assert.ok(noCape.bestByRestock.some(route => route?.mixed))
+  assert.deepEqual(standard, planPersonalRoutes(prices, p, { crossPrices }))
+  assert.deepEqual(noCape, planPersonalRoutes(prices, { ...p, excluded: ['海角城', '汇流塔'] }, { crossPrices }))
+  const options = { from: '武林源', crossPrices }
+  for (const preset of Object.values(tradePresets)) {
+    const { routes } = planPersonalRoutes(prices, preset, options)
+    assert.ok(routes.length)
+    for (const r of routes) {
+      assert.equal(r.from, '武林源')
+      assert.ok(r.mixed && stations(preset).includes(r.to))
+      for (const item of r.go.combinations) assert.ok(isTradeGoodUnlocked(preset, '武林源/' + item.name))
+    }
+    const excluded = { ...preset, excluded: [...preset.excluded, '武林源'] }
+    assert.deepEqual(planPersonalRoutes(prices, excluded, options).routes, [])
+  }
+})
+
+test('三份预设都能通过 QQ 指令无损回读，按基础报价只从已开放的城市和商品中选货', () => {
+  const prices = basePrices()
   for (const [name, profile] of Object.entries(tradePresets)) {
     const code = encodeTradeCode(profile)
     assert.ok(('跑商导入 ' + code).length < 1000, name)

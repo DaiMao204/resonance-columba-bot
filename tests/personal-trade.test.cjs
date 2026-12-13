@@ -8,19 +8,30 @@ const sqlite = require('@koishijs/plugin-database-sqlite').default
 // Use Koishi's command parser and Minato's actual SQLite driver without connecting a QQ bot.
 const source = buildSync({
   stdin: {
-    contents: "export * from './src/personal-trade'; export {products_default} from './src/data/data'; export {tradePresets} from './tools/trade-profile/presets'; export {encodeTradeCode} from './src/utils/trade-code'",
+    contents: "export * from './src/personal-trade'; export {products_default} from './src/data/data'; export {tradePresets} from './tools/trade-profile/presets'; export {encodeTradeCode} from './src/utils/trade-code'; export {createTradeProfile} from './src/interfaces/trade-profile'",
     resolveDir: path.join(__dirname, '..'), loader: 'ts',
   },
   platform: 'node', bundle: true, write: false, external: ['koishi'],
 }).outputFiles[0].text
 const bundle = { exports: {} }
 new Function('require', 'module', 'exports', source)(require, bundle, bundle.exports)
-const { products_default, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial, tradePresets, encodeTradeCode } = bundle.exports
+const { products_default, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial, tradePresets, encodeTradeCode, createTradeProfile } = bundle.exports
 
 const pricesOf = obj => Object.fromEntries(Object.entries(obj || {}).filter(([, n]) => n > 0).map(([city, price]) => [city, { price }]))
 const baseline = Object.fromEntries(products_default.map(p => [p.name, { buy: pricesOf(p.buyPrices), sell: pricesOf(p.sellPrices) }]))
 const players = { alice: '1443197830', bob: '110000002', carol: '110000003' }
 const groups = { group: '220000001', other: '220000002', short: '220000003', steam: '220000004' }
+
+const routeProfile = {
+  ...createTradeProfile(), maxLot: 600, defaultPrestige: 10, prestige: { 七号自由港: 20 },
+  maxRestock: 3, tradeLevel: 60, allUnlocked: true,
+}
+async function importProfile(send, profile, prefix = '') {
+  assert.match(await send(prefix + '跑商导入 ' + encodeTradeCode(profile)), /尚未保存/)
+  const reply = await send(prefix + '跑商导入 确认')
+  assert.match(reply, /已导入/)
+  return reply
+}
 
 async function setup(t, useDatabase = true, editorUrl) {
   const ctx = new Context({ prefix: [''] })
@@ -29,6 +40,7 @@ async function setup(t, useDatabase = true, editorUrl) {
   registerPersonalTrade(ctx, {
     editorUrl,
     prices: () => state.prices,
+    crossPrices: () => state.crossPrices,
     output: text => state.prices ? (state.stale ? '缓存行情 ' : '') + text : '尚未就绪',
     steam: s => s.channelId === groups.steam,
     short: s => s.channelId === groups.short && s.userId !== players.alice,
@@ -54,15 +66,44 @@ async function setup(t, useDatabase = true, editorUrl) {
     for (const group of ['group', 'other']) assert.match(await send('跑商授权 ' + players.bob, 'alice', group), /已授权/)
     assert.match(await send('跑商授权 ' + players.carol, 'alice', 'steam'), /已授权/)
   }
-  return { send, state, command: name => ctx.$commander.get(name), rows: () => ctx.database.get('resonance_trade_profile', {}) }
+  return {
+    send, state, command: name => ctx.$commander.get(name),
+    rows: () => ctx.database.get('resonance_trade_profile', {}),
+    corrupt: player => ctx.database.set('resonance_trade_profile', { uid: players[player] }, { settings: 'bad' }),
+  }
 }
+
+test('坏档案的重置示例保留代操作目标，照发仍需确认', async t => {
+  const { send, corrupt, rows } = await setup(t)
+  await send('跑商设置 仓735')
+  await send('跑商设置 仓600', 'bob')
+  await corrupt('bob')
+  const before = await rows()
+  const prefix = '@' + players.bob + ' '
+  const reply = await send(prefix + '跑商档案')
+  assert.ok(reply.includes('「' + prefix + '跑商重置」删除旧档'))
+  assert.ok((await send(prefix + '跑商重置')).includes('「' + prefix + '跑商重置 确认」'))
+  assert.match(await send('跑商档案', 'bob'), /「跑商重置」删除旧档/)
+  assert.deepEqual(await rows(), before)
+})
+
+test('试算出错时如实回复保存和导入结果，已写入的档案可直接查询', async t => {
+  const { send, state } = await setup(t)
+  state.prices = new Proxy({}, { ownKeys() { throw new Error('offline failure') } })
+  assert.match(await send('跑商设置 仓735'), /已保存[\s\S]*试算失败/)
+  assert.match(await send('跑商档案'), /735仓/)
+  assert.match(await send(await send('跑商导出'), 'bob'), /尚未保存/)
+  assert.match(await send('跑商导入 确认', 'bob'), /已导入[\s\S]*试算失败/)
+  assert.match(await send('跑商档案', 'bob'), /735仓/)
+  assert.match(await send('跑商导入 确认', 'bob'), /没有待确认/)
+})
 
 test('first use, per-user and per-platform storage, simultaneous partial edits and invalid draft rollback', async t => {
   const { send, rows } = await setup(t)
   assert.match(await send('我的行情'), /还没有.*档案/)
   assert.match(await send('跑商设置 仓600 全城10 7港20 3书'), /已保存.*600仓/)
   assert.match(await send('跑商档案', 'bob'), /还没有/)
-  assert.match(await send('跑商档案', 'alice', 'group', 'other'), /只对获授权的 QQ 账号开放/)
+  assert.match(await send('跑商档案', 'alice', 'group', 'other'), /只对获授权的\s*QQ\s*账号开放/)
   assert.match(await send('跑商档案', 'alice', 'other'), /七号自由港20/)
   await Promise.all([send('跑商设置 仓350'), send('跑商共振 朱利安3', 'alice', 'other')])
   const before = await rows()
@@ -70,6 +111,45 @@ test('first use, per-user and per-platform storage, simultaneous partial edits a
   assert.match(await send('跑商档案'), /350仓[\s\S]*跑商共振 朱利安 1/)
   await send('跑商设置 仓400 全城88')
   assert.deepEqual(await rows(), before)
+})
+
+test('武林源开关只刷新跨币报价也能换榜，玩家排除、恢复、指定起点和试算互不干扰', async t => {
+  const { send, state } = await setup(t)
+  const crossPrices = {
+    红茶: { buy: { 修格里城: { price: 100 } }, sell: { 武林源: { price: 100000 } } },
+    杭白菊: { buy: { 武林源: { price: 100 } }, sell: { 修格里城: { price: 80000 } } },
+  }
+  await send('跑商设置 全城0 0书')
+  await send('跑商设置 全城0 0书', 'bob')
+  const ordinary = await send('我的行情')
+  assert.doesNotMatch(ordinary, /武林源/)
+  assert.match(await send('我的行情 武林源'), /暂无可用报价/)
+  state.crossPrices = crossPrices
+  const top = await send('我的行情')
+  assert.match(top, /^自身.*第一名[\s\S]+修格里城 往返 武林源（交子折算 \d+，铁盟币 \d+）/)
+  assert.ok((await send('我的详细行情')).includes(top.split('\n\n')[1]))
+  assert.match(await send('我的行情 武林源'), /武林源 往返 修格里城/)
+  await send('跑商排除 武林源')
+  assert.equal(await send('我的行情'), ordinary)
+  assert.match(await send('我的行情 武林源'), /已排除武林源/)
+  assert.equal(await send('我的行情', 'bob'), top)
+  assert.match(await send('跑商排除 恢复武林源'), /交子约.+铁盟币约/)
+  assert.equal(await send('我的行情'), top)
+  state.crossPrices = undefined
+  assert.equal(await send('我的行情'), ordinary)
+})
+
+test('武林源任务及交子投资随 QQ 档案和预填链接保存，覆盖旧档前先预览', async t => {
+  const { send, rows } = await setup(t)
+  const profile = { ...tradePresets.graduate, wulinyuan: { tax: 10, bonus: 3, longjing: 2, class3: 12 } }
+  const code = encodeTradeCode(profile)
+  assert.match(await send('跑商导入 ' + code), /尚未保存/)
+  assert.equal((await rows()).length, 0)
+  assert.match(await send('跑商导入 确认'), /已导入/)
+  assert.match(await send('跑商档案'), /武林源 减税任务等级 10[\s\S]*武林源 嗜好品加购等级 12/)
+  assert.ok((await send('跑商配置')).split('\n')[1].endsWith('#profile=' + code))
+  await send('跑商排除 武林源')
+  assert.deepEqual(JSON.parse((await rows())[0].settings).wulinyuan, profile.wulinyuan)
 })
 
 test('QQ 建档默认 225 仓、往返最多 6 本，手动改过后按玩家设置保留', async t => {
@@ -93,15 +173,16 @@ test('新手预设从网页导入后，QQ 行情、局部修改和配置链接�
   assert.deepEqual(JSON.parse((await rows())[0].settings), { ...tradePresets.beginner, maxLot: 350, raisePercent: 2.5 })
 })
 
-test('保存和导入只试算一条路线，手动设置商品解锁后重新计算', async t => {
+test('旧商品设置指令未注册，保存与配置页导入均按商品解锁状态重新试算一条路线', async t => {
   const { send, command, rows } = await setup(t)
-  for (const name of ['跑商1', '跑商2', '跑商3']) {
+  for (const name of ['跑商1', '跑商2', '跑商3', '跑商解锁', '跑商投资', '跑商货量']) {
     assert.ok(!command(name), name)
     assert.equal(isPersonalTradeMessage(name), false)
+    assert.equal(isPersonalTradeMessage(name + ' 7港 7'), false)
   }
-  await send('跑商设置 仓600 全城10 7港20 3书 贸易60')
   assert.match(await send('跑商商品 7港'), /桦石发财树 · 未解锁/)
-  const saved = await send('跑商解锁 全商品解锁')
+  await importProfile(send, routeProfile)
+  const saved = await send('跑商设置 仓600')
   const code = await send('跑商导出')
   assert.match(await send(code, 'bob'), /尚未保存/)
   const imported = await send('跑商导入 确认', 'bob')
@@ -112,7 +193,8 @@ test('保存和导入只试算一条路线，手动设置商品解锁后重新�
     assert.doesNotMatch(message, /解锁了吗|桦石发财树|建议改跑|跑商[123]|5 分钟/)
   }
   for (const row of await rows()) assert.deepEqual(JSON.parse(row.settings).unlocked, {})
-  assert.match(await send('跑商解锁 7港 -桦石发财树'), /汇流塔 ↔ 岚心城/)
+  const updated = await importProfile(send, { ...routeProfile, unlocked: { '七号自由港/桦石发财树': false } })
+  assert.match(updated, /汇流塔 ↔ 岚心城/)
   assert.match(await send('跑商档案'), /七号自由港\/桦石发财树 未开/)
   assert.match(await send('我的行情'), /汇流塔 往返 岚心城/)
   assert.match(await send('我的行情', 'bob'), /七号自由港 往返 岚心城/)
@@ -121,8 +203,9 @@ test('保存和导入只试算一条路线，手动设置商品解锁后重新�
 test('管理员代改时和玩家共用写队列，行情与商品解锁都按指定账号处理', async t => {
   const { send, rows } = await setup(t)
   const target = '@' + players.bob + ' '
+  await importProfile(send, { ...createTradeProfile(), allUnlocked: true }, target)
   await Promise.all([
-    send(target + '跑商设置 仓600 全城10 7港20 3书 全商品解锁 贸易60'),
+    send(target + '跑商设置 仓600 全城10 7港20 3书 贸易60'),
     send('跑商共振 朱利安3', 'bob'),
   ])
   assert.match(await send(target + '跑商档案'), /600仓[\s\S]*跑商共振 朱利安 1/)
@@ -130,7 +213,8 @@ test('管理员代改时和玩家共用写队列，行情与商品解锁都按�
   const saved = await send(target + '跑商共振 零共振')
   assert.match(saved, /七号自由港 ↔ 岚心城/)
   assert.doesNotMatch(saved, /解锁了吗|建议改跑|跑商[123]/)
-  assert.match(await send(target + '跑商解锁 7港 -桦石发财树'), /汇流塔 ↔ 岚心城/)
+  const updated = await importProfile(send, { ...routeProfile, unlocked: { '七号自由港/桦石发财树': false } }, target)
+  assert.match(updated, /汇流塔 ↔ 岚心城/)
   assert.match(await send('跑商档案', 'bob'), /桦石发财树 未开/)
   assert.equal(await send(target + '我的详细行情'), await send('我的详细行情', 'bob'))
   assert.equal((await rows()).length, 1)
@@ -151,14 +235,14 @@ test('导入和重置超过五分钟不会写入，新行情会刷新试算结�
   state.stale = true
   assert.match(await send('我的行情'), /缓存行情/)
   state.prices = { placeholder: {} }
-  assert.match(await send('我的行情'), /没找到去回程都能赚钱的路线/)
+  assert.match(await send('我的行情'), /无双城盈利路线|没找到去回程都能赚钱的路线/)
   state.prices = undefined
   assert.match(await send('我的行情'), /尚未就绪/)
 })
 
 test('个人行情按档案给出第一名和逐档排行，不显示货物', async t => {
   const { send, rows } = await setup(t)
-  await send('跑商设置 仓600 全城10 7港20 3书 全商品解锁 贸易60')
+  await importProfile(send, routeProfile)
   await send('跑商设置 仓1136 全城20 满共振 6书', 'bob')
   const saved = await rows()
   const top = await send('我的行情')
@@ -207,7 +291,7 @@ test('极简群先核对授权，再拒绝个人详细行情，管理员代查�
   assert.equal(await send('我的行情', 'bob', 'short', 'onebot', '123456'), '自身' + top.replace('路线 综合参考利润', ''))
   assert.equal(await detail(), shortDetailDenial())
   assert.equal(await send('我的详细行情 7港 0书', 'bob', 'short'), shortDetailDenial())
-  assert.match(await send('@' + players.alice + ' 我的详细行情', 'bob', 'short'), /只有跑商管理员/)
+  assert.match(await send('@' + players.alice + ' 我的详细行情', 'bob', 'short'), /只有(?:跑商)?管理员能指定其他玩家/)
   assert.match(normal, /^自身综合利润往返跑商行情 /)
   assert.equal(await send('@' + players.bob + ' 我的详细行情', 'alice', 'short'), normal)
   assert.deepEqual(await rows(), before)
@@ -253,7 +337,9 @@ test('import preview and reset require matching confirmations and never disclose
   assert.match(await send('跑商导入 确认', 'alice'), /没有待确认/)
   assert.match(await send('跑商导入 确认', 'bob', 'other'), /没有待确认/)
   assert.match(await send('跑商导入 确认', 'bob'), /已导入/)
+  assert.equal(await send('跑商导出', 'bob'), code)
   assert.equal(await send('跑商导出 确认', 'bob'), code)
+  assert.equal(await send('跑商导出 取消', 'bob'), '跑商导出无需参数。')
   assert.match(await send(code, 'bob'), /覆盖原档案.*5 分钟.*跑商导入 确认/)
   assert.match(await send('跑商重置', 'bob'), /删掉.*官服跑商档案.*5 分钟.*跑商重置 确认/)
   await send('跑商设置 仓500', 'bob')
@@ -270,28 +356,51 @@ test('without a database the bot can still explain setup and does not claim pers
   assert.match(await send('跑商设置 仓600'), /数据库/)
 })
 
-test('players can discover city-specific options and use the editor link or numbered unlocks', async t => {
-  const { send } = await setup(t, true, 'https://example.invalid/trade-profile.html')
+test('商品解锁、单品投资、实测货量和全局加购随配置页档案码往返，QQ 查询和局部设置不覆盖这些数据', async t => {
+  const { send, rows } = await setup(t, true, 'https://example.invalid/trade-profile.html')
   assert.match(await send('跑商配置'), /https:\/\/example\.invalid\/trade-profile\.html/)
   assert.match(await send('跑商乘员 7港'), /朱利安/)
   assert.match(await send('跑商商品 7港'), /桦石发财树/)
-  assert.match(await send('跑商解锁 7港 7 -8'), /已保存/)
-  const page = await send('跑商档案')
+  assert.deepEqual(await rows(), [])
+  const item = '七号自由港/桦石发财树'
+  const profile = {
+    ...createTradeProfile(), unlocked: { [item]: true, '七号自由港/石墨烯': false },
+    investments: { [item]: 5 }, buyLots: { [item]: 123 }, globalBonus: 15,
+  }
+  const code = encodeTradeCode(profile)
+  assert.match(await send('跑商导入 ' + code, 'bob'), /尚未保存/)
+  assert.deepEqual(await rows(), [])
+  assert.match(await send('跑商导入 确认', 'bob'), /已导入/)
+  const before = await rows()
+  assert.deepEqual(JSON.parse(before[0].settings), profile)
+  const list = await send('跑商商品 7港', 'bob')
+  assert.match(list, /桦石发财树 · 已解锁 · 投资5 · 实测123/)
+  assert.doesNotMatch(list, /跑商解锁|跑商投资|跑商货量/)
+  assert.ok((await send('跑商配置', 'bob')).includes('#profile=' + code))
+  const page = await send('跑商档案', 'bob')
   assert.match(page, /七号自由港\/.+ 已开/)
   assert.match(page, /七号自由港\/.+ 未开/)
+  for (const word of ['全商品解锁', '默认商品', '加购3%', '全局加购10%', '全交易所进货量提升20%']) {
+    assert.doesNotMatch(await send('跑商设置 仓899 ' + word, 'bob'), /已保存/)
+  }
+  assert.deepEqual(await rows(), before)
+  assert.match(await send('跑商设置 仓650', 'bob'), /已保存/)
+  assert.deepEqual(JSON.parse((await rows())[0].settings), { ...profile, maxLot: 650 })
 })
 
 test('未建档时发通用链接，建档后链接只携带发指令者的跑商设置', async t => {
   const { send, rows } = await setup(t)
   const address = 'https://www.rsnswiki-deck-builder.com/cn/trade-profile.html'
-  assert.ok((await send('跑商配置', 'carol', 'steam')).includes(address))
-  assert.match(await send('跑商配置帮助', 'carol', 'steam'), /^跑商配置帮助\n/)
+  const steam = await send('跑商配置', 'carol', 'steam')
+  assert.ok(steam.includes(address))
+  assert.match(steam, /Steam 群仅供查看，请在官服群操作/)
+  assert.match(await send('跑商配置帮助', 'carol', 'steam'), /^跑商配置帮助\n[\s\S]*请在官服群操作/)
+  assert.doesNotMatch(await send('跑商配置帮助', 'bob'), /Steam/)
   for (const channel of ['group', 'short']) {
     for (const msg of ['我的行情', '我的详细行情', '跑商档案']) {
       const response = await send(msg, 'alice', channel)
       assert.equal(response.split(address).length, 2)
-      assert.ok(response.split('\n').includes(address))
-      assert.match(response, /跑商导入 确认/)
+      assert.match(response, /还没有官服跑商档案/)
       assert.match(response, /跑商配置帮助/)
     }
     assert.equal(await send('跑商配置', 'alice', channel), [
@@ -323,10 +432,10 @@ test('配置链接保留自定义网址，管理员可指定玩家，读取时�
   assert.notEqual(old, bob)
   assert.equal((await send('@' + players.bob + ' 跑商配置')).split('\n')[1], bob)
   assert.doesNotMatch(await send('跑商配置 ' + players.bob), /https?:|#profile=/)
-  assert.match(await send('@' + players.alice + ' 跑商配置', 'bob'), /只有跑商管理员/)
+  assert.match(await send('@' + players.alice + ' 跑商配置', 'bob'), /只有(?:跑商)?管理员能指定其他玩家/)
   assert.equal(await link('alice'), old)
   assert.equal(old, base + '&profile=' + (await send('跑商导出')).split(' ')[1])
-  assert.equal(bob, base + '&profile=' + (await send('跑商导出 确认', 'bob')).split(' ')[1])
+  assert.equal(bob, base + '&profile=' + (await send('跑商导出', 'bob')).split(' ')[1])
   assert.match(await send(await send('跑商导出'), 'bob'), /尚未保存/)
   const before = await rows()
   assert.equal(await link('bob'), bob)
@@ -351,30 +460,66 @@ test('the help index, topic shortcuts and aliases are read-only and preserve pen
   assert.match(home, /新人建档/)
   assert.doesNotMatch(home, /https?:|跑商权限/)
   assert.equal(await send('跑商配置帮助', 'alice', 'short'), home)
-  assert.ok(isPersonalTradeMessage('跑商配置帮助 商品解锁'))
+  assert.ok(isPersonalTradeMessage('跑商配置帮助 排除'))
   for (const alias of ['跑商帮助', '跑商档案帮助', '跑商help']) {
     assert.equal(await send(alias), home)
     assert.equal(isPersonalTradeMessage(alias + ' 2'), true)
   }
-  for (const [cmd, page] of Object.entries({ 跑商设置: 2, 跑商共振: 3, 跑商解锁: 4, 跑商货量: 5, 跑商投资: 5, 跑商排除: 6 })) {
+  for (const [cmd, page] of Object.entries({ 跑商设置: 2, 跑商共振: 3, 跑商排除: 4 })) {
     assert.equal(await send(cmd), await send('跑商帮助 ' + page))
   }
-  assert.equal(await send('跑商帮助 解锁'), await send('跑商帮助 跑商解锁'))
-  assert.equal(await send('跑商配置帮助 4'), await send('跑商帮助 商品解锁'))
-  assert.equal(await send('跑商帮助 4'), await send('跑商配置帮助 调整商品解锁'))
-  assert.match(await send('跑商配置帮助 7', 'alice', 'short'), /我的行情 7港 0书/)
-  assert.match(await send('跑商帮助 8', 'alice', 'short'), /跑商导入 确认/)
+  const unknown = await send('跑商帮助 未知主题')
+  for (const name of ['商品解锁', '投资', '实测货量', '跑商解锁', '跑商投资', '跑商货量']) {
+    assert.equal(await send('跑商帮助 ' + name), unknown)
+  }
+  assert.equal(await send('跑商帮助 4'), await send('跑商配置帮助 调整排除城市'))
+  assert.match(await send('跑商配置帮助 5', 'alice', 'short'), /我的行情 7港 0书/)
+  assert.match(await send('跑商帮助 6', 'alice', 'short'), /跑商导入 确认/)
   assert.deepEqual(await rows(), before)
   assert.match(await send('跑商导入 确认'), /已导入/)
 })
 
+test('无配置页时区分授权玩家、管理员本人和代操作，未建档引导与权限独立', async t => {
+  const { send, rows } = await setup(t, true, '')
+  // 以当前可编辑的两份回复验证投递对象，允许改写或移除示例指令。
+  const file = 'src/personal-trade.ts'
+  const templates = require('../tools/copy-editor/typescript.cjs').scanTs(file,
+    require('node:fs').readFileSync(path.resolve(__dirname, '..', file), 'utf8'))
+  const expected = title => templates.find(r => r.fn === 'setupMessage' && r.title === title).text
+  const player = await send('跑商配置', 'bob')
+  const admin = await send('跑商配置', 'alice')
+  assert.equal(player, expected('普通玩家'))
+  assert.equal(admin, expected('管理员本人'))
+  for (const [user, reply] of [['bob', player], ['alice', admin]]) {
+    assert.doesNotMatch(reply, /https?:|@\d+/)
+    const missing = await send('跑商档案', user)
+    assert.notEqual(missing, reply)
+    assert.equal(await send('我的行情', user), missing)
+    assert.doesNotMatch(missing, /跑商设置 仓800/)
+  }
+  assert.equal(await send('跑商配置', 'alice', 'short'), admin)
+
+  const target = '@' + players.bob + ' '
+  const delegated = await send(target + '跑商配置', 'alice')
+  const delegatedTemplate = templates.find(r => r.title === '管理员代操作').text
+  assert.equal(delegated, delegatedTemplate.replace('{前缀}',target))
+  assert.doesNotMatch(delegated, /https?:/)
+  const denied = await send('@' + players.alice + ' 跑商配置', 'bob')
+  assert.equal(denied, await send('@' + players.alice + ' 跑商档案', 'bob'))
+  assert.doesNotMatch(denied, /跑商设置|@\d+/)
+  assert.equal(await send('跑商配置', 'carol'), await send('跑商档案', 'carol'))
+  assert.deepEqual(await rows(), [])
+})
+
 test('an empty or invalid editor URL preserves text-only setup', async t => {
+  const fallback = await setup(t, true, '')
   for (const url of ['', 'http://example.invalid', 'https://x.invalid/<at>', 'https://user:x@example.invalid', 'https://%']) {
     const { send } = await setup(t, true, url)
     for (const msg of ['跑商配置', '我的行情', '跑商配置帮助 1']) {
       const result = await send(msg)
       assert.doesNotMatch(result, /https?:|<at>/)
-      assert.match(result, /跑商设置 仓600/)
+      assert.ok(result.trim())
+      assert.equal(result, await fallback.send(msg))
     }
   }
 })

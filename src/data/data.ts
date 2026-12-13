@@ -1089,7 +1089,7 @@ export var resonanceskills_default = {
         "5": {
             buyMore: {
                 city: {
-                    武林源: 29.995
+                    武林源: 30
                 }
             },
             taxCut: {

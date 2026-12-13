@@ -37,24 +37,29 @@ async function hasGrant(db: Context['database'], groupId: string, uid: string) {
 
 export async function tradeDenial(session: Session, db?: Context['database']) {
   if (isTradeOwner(session)) return
-  if (session.platform !== 'onebot' || !qqNumber.test(session.userId)) return '个人跑商只对获授权的 QQ 账号开放。'
-  if (session.isDirect) return '个人跑商的私聊仅对管理员开放。请到给你开通权限的群里用。'
+  if (session.platform !== 'onebot' || !qqNumber.test(session.userId)) return '个性化跑商只对获授权的QQ账号开放。'
+  if (session.isDirect) return '个性化跑商的私聊目前仅对管理员开放'
   const group = tradeGroup(session)
-  if (!group) return '没能确认群号，暂时无法使用个人跑商。'
-  if (!db) return '数据库还没连上，暂时没法核对跑商权限。'
-  if (!await hasGrant(db, group, session.userId)) return '你在这个群还没开通个人跑商。发「当前行情」可以查公共路线。'
+  if (!group) return '未能确认群号，请联系管理员'
+  if (!db) return '授权数据库连接失败，请联系管理员'
+  if (!await hasGrant(db, group, session.userId)) return '你在这个群还没开通个性化跑商，请联系管理员'
 }
 
-function instructions() {
-  return [
-    '跑商权限设置（仅管理员可设置）',
-    'QQ群内QQ号可换成@玩家 私聊时需要加群号 非私聊不用 实时生效',
-    '跑商授权 群号 QQ号',
-    '跑商撤销 群号 QQ号',
-    '跑商权限 查询 QQ号',
-    '跑商名单',
-    '（仅私聊）跑商权限 群列表',
-  ].join('\n')
+function instructions(direct: boolean) {
+  if (direct) return `跑商权限设置（仅管理员可设置）
+私聊除群列表外需填群号，实时生效
+跑商授权 群号 QQ号
+跑商撤销 群号 QQ号
+跑商权限 查询 群号 QQ号
+跑商名单 群号
+跑商权限 群列表`
+  return `跑商权限设置（仅管理员可设置）
+群内不用填群号，QQ号可换成@玩家，实时生效
+跑商授权 QQ号
+跑商撤销 QQ号
+跑商权限 查询 QQ号
+跑商名单
+（仅私聊）跑商权限 群列表`
 }
 
 function tokens(elements: h[]) {
@@ -76,11 +81,10 @@ async function listGrants(db: Context['database'], group: string | undefined, pa
     : (await db.select(table).groupBy('groupId').orderBy('groupId').limit(offset, pageSize + 1).execute()).map(x => x.groupId)
   if (!ids.length) return page > 1 ? '这一页没有记录。' : group ? '群 ' + group + ' 还没有授权玩家。' : '目前没有给任何群的玩家授权。'
   const next = group ? '跑商名单 ' + (direct ? group + ' ' : '') : '跑商权限 群列表 '
-  return [
-    (group ? '群 ' + group + ' 已授权的 QQ' : '有授权玩家的群') + ' · 第 ' + page + ' 页',
-    ids.slice(0, pageSize).join('、'),
-    ...(ids.length > pageSize ? ['下一页发「' + next + (page + 1) + '」。'] : []),
-  ].join('\n')
+  const listName = group ? '群 ' + group + ' 已授权的 QQ' : '有授权玩家的群'
+  const grantList = ids.slice(0, pageSize).join('、')
+  if (ids.length > pageSize) return listName + ' · 第 ' + page + ' 页\n' + grantList + '\n下一页发「' + next + (page + 1) + '」。'
+  return listName + ' · 第 ' + page + ' 页\n' + grantList
 }
 
 type WithPlayer = (uid: string, run: () => Promise<string>) => Promise<string>
@@ -95,11 +99,12 @@ export function registerTradeAccess(
       const parts = tokens(args)
       if (!parts) return '请填数字 QQ 号或 @一位玩家。'
       const action = name === '跑商权限' ? parts.shift() : name.slice(2)
-      if (!action || action === '帮助') return instructions()
       const direct = session.isDirect === true
+      if (!action || action === '帮助') return instructions(direct)
       if (action === '群列表' && !direct) return '群列表只在私聊里显示。'
       const group = action === '群列表' ? undefined : direct ? parts.shift() : tradeGroup(session)
       if (action !== '群列表' && (!group || !qqNumber.test(group))) {
+        if (direct && (action === '名单' || action === '列表')) return '私聊格式是「跑商名单 群号」。'
         return direct ? '私聊时先写群号，再写 QQ 号。发「跑商权限」看用法。' : '没能确认当前群号。'
       }
 
@@ -110,7 +115,7 @@ export function registerTradeAccess(
           if (parts.length > 1 || (parts.length && !/^[1-9]\d{0,3}$/.test(parts[0]))) return '页码从 1 开始。在群里只能看本群名单。'
           return await listGrants(db, group, Number(parts[0] || 1), direct)
         }
-        if (!['授权', '撤销', '查询'].includes(action)) return instructions()
+        if (!['授权', '撤销', '查询'].includes(action)) return instructions(direct)
         const uid = parts[0]?.replace(/^@/, '')
         if (parts.length !== 1 || !qqNumber.test(uid)) {
           return direct ? '私聊格式是「跑商权限 ' + action + ' 群号 QQ号」。' : '一次只填一个 QQ 号或 @一位玩家。要管理其他群，请私聊我。'
@@ -119,14 +124,14 @@ export function registerTradeAccess(
         return await withPlayer(uid, async () => {
           const exists = await hasGrant(db, group, uid)
           const who = '群 ' + group + ' · QQ ' + uid
-          if (action === '查询') return who + (exists ? ' 已授权。' : ' 未授权。')
+          if (action === '查询') return exists ? who + ' 已授权。' : who + ' 未授权。'
           if (action === '授权') {
             if (!exists) await db.create(table, { groupId: group, uid })
             return who + ' 已授权。玩家在这个群发「跑商配置帮助」就能开始。'
           }
           if (exists) await db.remove(table, { groupId: group, uid })
           cancelPending(uid, group)
-          return who + (exists ? ' 已撤销，原档案保留。' : ' 未授权，无需撤销。')
+          return exists ? who + ' 已撤销，原档案保留。' : who + ' 未授权，无需撤销。'
         })
       } catch (err) {
         ctx.logger('resonance-trade').warn('跑商权限操作失败 (%s)', err?.name ?? 'Error')

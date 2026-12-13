@@ -1,4 +1,5 @@
 import { products_default, resonanceskills_default } from '../data/data'
+import { graduateProfile } from '../data/graduate-profile'
 import { findFatigue } from '../data/fatigue'
 import { PRESTIGES } from '../data/prestige'
 import type { GetPricesProducts } from '../interfaces/get-prices'
@@ -7,17 +8,18 @@ import type { Product } from '../interfaces/product'
 import type { OnegraphBuyCombinationStats as Leg } from '../interfaces/route-page'
 import {
   isTradeGoodUnlocked, tradeCargoTiers, tradeCities, tradeCityMaster, tradeGoods, tradeInvestment,
-  tradeRoleTier, tradeStationPrestige, type TradeProfile,
+  tradeRoleTier, tradeStationPrestige, wulinyuan, wulinyuanGoodsClass, type TradeProfile,
 } from '../interfaces/trade-profile'
 import { haggleBonuses } from '../data/trade-haggle-skills'
 import { hagglePlans, haggleRules, type HagglePlan } from './trade-haggle'
+import { mixedPair, type MixedPair, type MixedRoute } from './mixed-route'
 import {
   calculateGeneralProfitIndex, GENERAL_PROFIT_INDEX_RESTOCK_FATIGUE_CONSTANT, getGameEventBuyMorePercent, getGameEventTaxVariation,
   getResonanceSkillBuyMoreFlatAmount, getResonanceSkillBuyMorePercent, getResonanceSkillTaxCutPercent,
   loadOneGraphCargo, ordinaryUnitProfit,
 } from './route-page-utils'
 
-interface PersonalLeg extends Leg {
+export interface PersonalLeg extends Leg {
   buyAttempts: number
   sellAttempts: number
 }
@@ -31,6 +33,22 @@ export interface PersonalRoute {
   fatigue: number
   score: number
   efficiency: number
+  mixed?: MixedRoute['mixed']
+}
+
+export interface Station {
+  city: string
+  offers: { name: string, buyPrice: number, buyTax: number, buyLot: number }[]
+  sellTax: number
+  eventTax: (name: string) => number
+  buy: HagglePlan[]
+  sell: HagglePlan[]
+}
+
+interface PlanOptions {
+  from?: string
+  // 仅传入开市期间的报价，包含两端买卖价。普通报价不推断活动状态。
+  crossPrices?: GetPricesProducts
 }
 
 interface PersonalPlan {
@@ -97,11 +115,12 @@ function compare(a: PersonalRoute, b: PersonalRoute) {
     || tradeCities.indexOf(a.to) - tradeCities.indexOf(b.to)
 }
 
-export function planPersonalRoutes(
+// 每对城市只做一次装货和议价计算。无海榜要在截取前三名之前筛选所有城市对。
+function calculatePairs(
   prices: GetPricesProducts,
   profile: TradeProfile,
-  options: { from?: string } = {},
-): PersonalPlan {
+  options: PlanOptions,
+) {
   const limit = Math.min(10, Math.max(0, Math.floor(profile.maxRestock)))
   const roles = effectiveRoles(profile)
   const globalBonus = Math.min(profile.globalBonus, tradeInvestment.maxGlobalPercent)
@@ -111,35 +130,46 @@ export function planPersonalRoutes(
   const bonuses = haggleBonuses(profile)
 
   // 每站只准备一次整批货量和税率。实测量已经包含所有加购，锁定商品始终排除。
-  const stations = tradeCities.filter(city => !profile.excluded.includes(city)).map(city => {
+  const stations = tradeCities.filter(city => !profile.excluded.includes(city)
+    && (city !== wulinyuan || options.crossPrices)).map(city => {
+    const special = city === wulinyuan
+    const source = special ? options.crossPrices : prices
     const master = tradeCityMaster[city]
     const stationLevel = tradeStationPrestige(profile, city)
     const prestige = PRESTIGES.find(p => p.level === stationLevel)!
-    const baseTax = prestige.specialTax[master] ?? prestige.generalTax
+    const upgrades = profile.wulinyuan ?? {}
+    const baseTax = special ? 0.15 - (upgrades.tax ?? 0) * 0.005 : prestige.specialTax[master] ?? prestige.generalTax
     const roleTax = getResonanceSkillTaxCutPercent(roles, city, resonanceskills_default)
     const offers = tradeGoods[city].flatMap(name => {
       const key = city + '/' + name
       if (!isTradeGoodUnlocked(profile, key)) return []
-      const buyPrice = prices[name]?.buy?.[city]?.price
+      const buyPrice = source[name]?.buy?.[city]?.price
       if (!Number.isFinite(buyPrice) || buyPrice <= 0) return []
       const product = products.get(name)!
       let buyLot = profile.buyLots[key]
       if (buyLot == null) {
-        // 国服交易品投资帮助 80611850、TradeUpgradeConfig 99900219。
-        // 累计消费的全交易所增益由玩家照抄，单品等级只影响本站。固定加购在百分比取整后计入。
+        // 国服 TradeUpgradeConfig 99900219，累计消费的加购按货币分开，单品等级只影响本站。
         const bonus = getResonanceSkillBuyMorePercent(roles, product, city, resonanceskills_default)
-          + prestige.extraBuy * 100 + getGameEventBuyMorePercent(product, city, events)
-          + globalBonus + (profile.investments[key] ?? 0) * tradeInvestment.percentPerLevel
-        buyLot = Math.round(product.buyLot[city] * (100 + bonus) / 100)
-          + getResonanceSkillBuyMoreFlatAmount(roles, product, resonanceskills_default)
+          + getGameEventBuyMorePercent(product, city, events)
+          + (profile.investments[key] ?? 0) * tradeInvestment.percentPerLevel
+        const flat = getResonanceSkillBuyMoreFlatAmount(roles, product, resonanceskills_default)
+        if (special) {
+          // 武林源无声望加购。两种龙井的增产任务先加基础量，再算分类任务和其他百分比。
+          const extra = name === '龙井茶' ? upgrades.longjing : name === '明前龙井' ? upgrades.mingqian : 0
+          const category = upgrades[wulinyuanGoodsClass[name]] ?? 0
+          const percent = bonus + (upgrades.bonus ?? 0) + category * 10
+          buyLot = Math.round((product.buyLot[city] + (extra ?? 0) + flat) * (100 + percent) / 100)
+        } else {
+          buyLot = Math.round(product.buyLot[city] * (100 + bonus + prestige.extraBuy * 100 + globalBonus) / 100) + flat
+        }
       }
       const buyTax = baseTax + (getGameEventTaxVariation(product, city, events) + roleTax)
       return [{ name, buyPrice, buyTax, buyLot }]
     })
     const rules = haggleRules(profile, city, bonuses)
-    return { city, offers, sellTax: baseTax + roleTax, buy: hagglePlans(rules.buy), sell: hagglePlans(rules.sell) }
+    const eventTax = (name: string) => getGameEventTaxVariation(products.get(name)!, city, events)
+    return { city, offers, sellTax: baseTax + roleTax, eventTax, buy: hagglePlans(rules.buy), sell: hagglePlans(rules.sell) }
   }).filter(station => station.offers.length)
-  type Station = typeof stations[number]
 
   // 先枚举单程买、卖各自的尝试上限，再按用书数保留可能成为最优解的方案。
   function legs(from: Station, to: Station, travel: number) {
@@ -186,15 +216,12 @@ export function planPersonalRoutes(
     return groups
   }
 
-  const bestByRestock: PersonalRoute[] = []
-  function bestForPair(a: Station, b: Station) {
-    const travel = findFatigue(a.city, b.city, driver)
-    if (!travel) return
+  function bestForPair(a: Station, b: Station, travel: number) {
     const forward = legs(a, b, travel)
     if (!forward.some(group => group.length)) return
     const backward = legs(b, a, travel)
     if (!backward.some(group => group.length)) return
-    let best: PersonalRoute | undefined
+    const byRestock: PersonalRoute[] = []
     for (let books = 0; books <= limit; books++) {
       let leader: PersonalRoute | undefined
       for (let n = 0; n <= books; n++) {
@@ -209,22 +236,58 @@ export function planPersonalRoutes(
           }
         }
       }
-      if (!leader) continue
-      if (!bestByRestock[books] || compare(leader, bestByRestock[books]) < 0) bestByRestock[books] = leader
-      if (!best || compare(leader, best) < 0) best = leader
+      if (leader) byRestock[books] = leader
     }
-    return best
+    return { from: a.city, to: b.city, byRestock }
   }
 
-  const routes: PersonalRoute[] = []
+  const pairs: { from: string, to: string, byRestock: PersonalRoute[] }[] = []
+  const mixed: MixedPair[] = []
   for (let i = 0; i < stations.length; i++) {
     for (let j = i + 1; j < stations.length; j++) {
       let a = stations[i], b = stations[j]
       if (options.from === b.city) [a, b] = [b, a]
       if (options.from && options.from !== a.city) continue
-      const best = bestForPair(a, b)
-      if (best) routes.push(best)
+      const travel = findFatigue(a.city, b.city, driver)
+      if (!travel) continue
+      if (a.city === wulinyuan || b.city === wulinyuan) {
+        const pair = mixedPair(a, b, options.crossPrices, travel, profile.maxLot, limit)
+        pairs.push(pair)
+        mixed.push(pair)
+        continue
+      }
+      const pair = bestForPair(a, b, travel)
+      if (pair) pairs.push(pair)
     }
   }
+  return { pairs, mixed }
+}
+
+function rankPairs(pairs: ReturnType<typeof calculatePairs>['pairs']): PersonalPlan {
+  const routes: PersonalRoute[] = []
+  const bestByRestock: PersonalRoute[] = []
+  for (const { byRestock } of pairs) {
+    let best: PersonalRoute | undefined
+    for (const [books, leader] of byRestock.entries()) {
+      if (!leader) continue
+      if (!bestByRestock[books] || compare(leader, bestByRestock[books]) < 0) bestByRestock[books] = leader
+      if (!best || compare(leader, best) < 0) best = leader
+    }
+    if (best) routes.push(best)
+  }
   return { routes: routes.sort(compare).slice(0, 3), bestByRestock }
+}
+
+export function planPersonalRoutes(prices: GetPricesProducts, profile: TradeProfile, options: PlanOptions = {}) {
+  return rankPairs(calculatePairs(prices, profile, options).pairs)
+}
+
+export function planPublicRoutes(prices: GetPricesProducts, crossPrices?: GetPricesProducts) {
+  const { pairs, mixed } = calculatePairs(prices, graduateProfile, { crossPrices })
+  const excluded = new Set(['海角城', '汇流塔'])
+  return {
+    standard: rankPairs(pairs),
+    mixed,
+    noCape: rankPairs(pairs.filter(({ from, to }) => !excluded.has(from) && !excluded.has(to))),
+  }
 }

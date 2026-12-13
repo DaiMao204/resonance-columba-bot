@@ -52,19 +52,25 @@ async function setup(t, useDatabase = true) {
   return { send, manage, rows, reload }
 }
 
-test('管理员在群聊和私聊查看同一份跑商权限说明，不显示当前群号', async t => {
+test('跑商权限按群聊和私聊给出可直接使用的示例，名单不要求 QQ 号', async t => {
   const { manage } = await setup(t)
-  const reply = await manage('跑商权限')
-  assert.equal(await manage('跑商权限', direct), reply)
-  assert.equal(await manage('跑商权限 帮助'), reply)
-  assert.doesNotMatch(reply, new RegExp(groupA))
-  assert.deepEqual(reply.split('\n').slice(2), [
-    '跑商授权 群号 QQ号',
-    '跑商撤销 群号 QQ号',
-    '跑商权限 查询 QQ号',
-    '跑商名单',
-    '（仅私聊）跑商权限 群列表',
-  ])
+  for (const chat of [groupA, direct]) {
+    const reply = await manage('跑商权限', chat)
+    assert.equal(await manage('跑商权限 帮助', chat), reply)
+    assert.doesNotMatch(reply, new RegExp(groupA))
+    const examples = reply.split('\n').filter(line => line.startsWith('跑商') && !line.startsWith('跑商权限设置'))
+    const [grant, revoke, query, list, groups] = examples.map(line => line.replace('群号', groupA).replace('QQ号', player))
+    assert.match(await manage(grant, chat), /已授权/)
+    assert.match(await manage(query, chat), /已授权/)
+    assert.match(await manage(list, chat), new RegExp(player))
+    if (chat === direct) assert.match(await manage(groups, chat), new RegExp(groupA))
+    assert.match(await manage(revoke, chat), /已撤销/)
+  }
+  for (const command of ['跑商名单','跑商权限 名单','跑商权限 列表','跑商名单 abc']) {
+    const hint = await manage(command, direct)
+    assert.match(hint, /跑商名单 群号/)
+    assert.doesNotMatch(hint, /QQ/)
+  }
 })
 
 test('personal commands default to denied and only the OneBot administrator can grant access', async t => {
@@ -73,8 +79,8 @@ test('personal commands default to denied and only the OneBot administrator can 
   assert.match(await manage('跑商权限'), /授权/)
   for (const command of [
     '跑商设置 仓700', '我的行情', '我的详细行情', '跑商档案', '跑商导出', '跑商重置 确认',
-    '跑商导入 R1.bad', '跑商导入 确认', '跑商配置帮助', '跑商配置帮助 8', '跑商帮助', '跑商档案帮助 4', '跑商help',
-    '跑商配置', '跑商投资', '跑商解锁', '跑商商品 7港', '跑商乘员 7港', '跑商共振', '跑商排除', '跑商货量',
+    '跑商导入 R1.bad', '跑商导入 确认', '跑商配置帮助', '跑商配置帮助 6', '跑商帮助', '跑商档案帮助 4', '跑商help',
+    '跑商配置', '跑商商品 7港', '跑商乘员 7港', '跑商共振', '跑商排除',
   ]) {
     assert.match(await send(command), denied, command)
   }
@@ -149,7 +155,7 @@ test('管理员私聊和授权群收到相同的配置说明，玩家在原群�
   assert.doesNotMatch(await send('跑商配置'), /#profile=/)
 })
 
-test('a group export requires consent and revocation cancels earlier destructive confirmations', async t => {
+test('授权群直接导出档案码，撤销授权仍会取消待确认的导入和重置', async t => {
   const { send, manage, rows } = await setup(t)
   async function regrant() {
     assert.match(await manage('跑商撤销 ' + player), /已撤销/)
@@ -157,18 +163,17 @@ test('a group export requires consent and revocation cancels earlier destructive
   }
   await manage('跑商授权 ' + player)
   await send('跑商设置 仓710')
-  const warning = await send('跑商导出')
-  assert.match(warning, /跑商导出 确认/)
-  assert.doesNotMatch(warning, code)
-  const exported = await send('跑商导出 确认')
+  const exported = await send('跑商导出')
   assert.match(exported, code)
+  assert.equal(exported, await send('跑商导出'))
+  assert.match(await send('跑商导出', player, groupB), denied)
   await send('跑商设置 仓820')
   const before = await rows()
   assert.match(await send('跑商重置'), /跑商重置 确认/)
   await regrant()
   assert.doesNotMatch(await send('跑商重置 确认'), /已清除/)
   assert.deepEqual(await rows(), before)
-  assert.match(await send(exported.match(code)[0]), /跑商导入 确认/)
+  assert.match(await send(exported), /跑商导入 确认/)
   await regrant()
   assert.doesNotMatch(await send('跑商导入 确认'), /已导入/)
   assert.deepEqual(await rows(), before)
@@ -209,7 +214,7 @@ test('管理员在群聊和私聊均可用，群内管理不能操作其他群�
   assert.match(await manage('跑商授权 ' + player), /已授权/)
   assert.equal((await manage('跑商名单')).split(player).length, 2)
   assert.equal(await send('跑商配置帮助'), help)
-  for (const message of ['我的行情', '跑商配置', '跑商帮助', '跑商配置帮助 1', '跑商帮助 7', '跑商配置帮助 8', '跑商导入']) {
+  for (const message of ['我的行情', '跑商配置', '跑商帮助', '跑商配置帮助 1', '跑商帮助 5', '跑商配置帮助 6', '跑商导入']) {
     assert.doesNotMatch(await send(message), /私聊|跑商权限/)
   }
   assert.match(await manage('跑商撤销 ' + h.at(player)), /已撤销/)

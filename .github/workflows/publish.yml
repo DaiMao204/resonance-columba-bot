@@ -15,6 +15,7 @@ on:
       - package-lock.json
       - .github/workflows/publish.yml
       - .github/scripts/release.cjs
+      - tests/release.test.cjs
 
 permissions: {}
 

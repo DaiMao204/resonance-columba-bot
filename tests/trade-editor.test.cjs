@@ -131,6 +131,13 @@ test('offline page embeds only current editor data and scripts', async () => {
 // Optional integration run with a local Chromium executable and puppeteer-core.
 // No network, browser login, QQ session or real player files are used.
 const executablePath = process.env.TRADE_EDITOR_BROWSER
+async function openImportDialog(page, button, dialog) {
+  // A button near the viewport edge can sit behind the fixed mobile summary.
+  await page.$eval(button, node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await page.click(button)
+  await page.waitForSelector(dialog + '[open]', { visible: true, timeout: 3000 })
+}
+
 if (executablePath) test('科伦巴导入仅主动下载时发送 ID，取消、失败和覆盖确认不丢原表单，离线可粘贴', async t => {
   const browser = await require('puppeteer-core').launch({ executablePath, headless: true })
   t.after(() => browser.close())
@@ -166,11 +173,7 @@ if (executablePath) test('科伦巴导入仅主动下载时发送 ID，取消、
     return decodeTradeCode(command.split(' ')[1])
   }
   const fits = () => page.$eval('#columbaDialog', d => d.open && d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth)
-  const openColumba = async () => {
-    await page.$eval('#columba', n => n.scrollIntoView({ block: 'center' }))
-    await page.click('#columba')
-    await page.waitForSelector('#columbaDialog[open]', { visible: true, timeout: 3000 })
-  }
+  const openColumba = () => openImportDialog(page, '#columba', '#columbaDialog')
   const status = text => page.waitForFunction(s => document.querySelector('#columbaStatus').textContent.includes(s), {}, text)
   await page.goto(url)
   await set('#maxLot', '700')
@@ -558,7 +561,7 @@ if (executablePath) test('手机打开个人链接自动填表，清除地址中
   assert.equal(await page.$eval('#maxLot', n => n.value), '857')
   await page.reload()
   assert.equal(await page.$eval('#maxLot', n => n.value), '300')
-  await page.click('#paste')
+  await openImportDialog(page, '#paste', '#codeDialog')
   assert.match(await page.$eval('#hint', n => n.textContent), /跑商导出.*粘贴回复的整条指令/)
   await page.$eval('#code', (node, text) => { node.value = text }, tradeProfileLink('https://example.invalid/', p))
   await page.click('#act')
@@ -633,7 +636,7 @@ if (executablePath) test('offline editor imports, edits and restores a QQ comman
   assert.equal(await page.$eval('#maxLot', node => node.value), '300')
   assert.equal(await page.$eval('#maxRestock', node => node.value), '6')
   assert.equal(await page.$eval('#defaultPrestige', node => node.value), '0')
-  await page.click('#paste')
+  await openImportDialog(page, '#paste', '#codeDialog')
   await page.$eval('#code', (node, text) => { node.value = text }, command)
   await page.click('#act')
   await page.click('#generate')

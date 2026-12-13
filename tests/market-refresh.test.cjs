@@ -194,6 +194,14 @@ function makeHarness(responses = [], overrides = {}) {
   };
 }
 
+test('极简群普通详细行情沿用相同的拒绝文案', async () => {
+  const harness = makeHarness([() => new Promise(() => {})], { ShortTeamList: ['test-query-group'] });
+  await harness.start();
+  for (const cmd of ['详细行情', '詳細行情']) {
+    assert.equal(await harness.command(cmd), '为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126');
+  }
+});
+
 test('before the first response, current market and item lookup explain that data is unavailable', async () => {
   const harness = makeHarness([() => new Promise(() => {})]);
   await harness.start();

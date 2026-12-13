@@ -17,7 +17,7 @@ import { cityItems_set } from './data/cicies';
 import { toSimplified } from './utils/chinese';
 import { findFatigue } from './data/fatigue';
 import { PRESTIGES } from './data/prestige';
-import { DEFAULT_TRADE_PROFILE_URL, registerPersonalTrade, isPersonalTradeMessage } from './personal-trade';
+import { DEFAULT_TRADE_PROFILE_URL, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial } from './personal-trade';
 import { TRADE_OWNER_QQ } from './trade-access';
 
 export const name = 'resonance-columba-bot'
@@ -2255,7 +2255,7 @@ export function apply(ctx: Context, config: Config) {
       else
         session.send(h("quote", { id: session.event.message.id }) + marketOutput(output_str));
     else
-      session.send("为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126");
+      session.send(shortDetailDenial());
   });
   ctx.command("詳細行情")
   .action(async ({ session }) => {
@@ -2281,7 +2281,7 @@ export function apply(ctx: Context, config: Config) {
       else
         session.send(h("quote", { id: session.event.message.id }) + marketOutput(output_str));
     else
-      session.send("为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126");
+      session.send(shortDetailDenial());
   });
   ctx.middleware(async (session, next) => {
     if ((session.content.includes('时价') && session.content[0] == "时" ) || (session.content.includes('時價') && session.content[0] == "時" ) ) {

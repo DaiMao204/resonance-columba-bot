@@ -22,14 +22,14 @@ const entry = { exports: {} }
 new Function('module', 'exports', 'require', source)(entry, entry.exports, require)
 const { createTradeProfile, isTradeGoodUnlocked, tradePresets, tradeCities, tradeCityMaster, tradeGoods, PRODUCT_UNLOCK_CONDITIONS, BotConfig,
   products_default, encodeTradeCode, decodeTradeCode, planPersonalRoutes } = entry.exports
-const { beginner, graduate } = tradePresets
+const { beginner, regular, graduate } = tradePresets
 const stations = p => tradeCities.filter(city => !p.excluded.includes(city))
 const startingCities = ['修格里城', '七号自由港', '曼德矿场']
 
 test('刚入坑按主线 1-10 后的三个交易站、初始四节车厢和贸易 1 级计算', () => {
   assert.deepEqual(stations(beginner), startingCities)
   assert.equal(beginner.maxLot, 225)
-  assert.equal(beginner.maxRestock, 0)
+  assert.equal(beginner.maxRestock, 3)
   assert.equal(beginner.defaultPrestige, 0)
   assert.equal(beginner.maxRoles, false)
   assert.deepEqual(beginner.roles, {})
@@ -60,9 +60,19 @@ test('毕业预设沿用国服当前行情，所有普通站点和商品都开�
   }
 })
 
-test('只提供刚入坑和毕业两套预设，均不虚增单品加购', () => {
-  assert.equal(Object.hasOwn(tradePresets, 'regular'), false)
-  assert.deepEqual(Object.keys(tradePresets).sort(), ['beginner', 'graduate'])
+test('玩了一段时间包含五座主城和所属站点，共振和解锁留给玩家补填', () => {
+  assert.deepEqual([regular.maxLot, regular.tradeLevel, regular.defaultPrestige, regular.maxRestock], [600, 40, 10, 6])
+  assert.deepEqual(stations(regular).sort(), [
+    ...startingCities, '澄明数据中心', '阿妮塔发射中心', '铁盟哨站', '阿妮塔战备工厂',
+    '阿妮塔能源研究所', '荒原站', '淘金乐园',
+  ].sort())
+  assert.equal(regular.maxRoles, false)
+  assert.deepEqual(regular.roles, {})
+  assert.deepEqual([regular.bargainPercent, regular.raisePercent], [20, 20])
+})
+
+test('三套预设均不虚增单品加购', () => {
+  assert.deepEqual(Object.keys(tradePresets).sort(), ['beginner', 'graduate', 'regular'])
   for (const p of Object.values(tradePresets)) {
     assert.deepEqual(p.prestige, {})
     assert.deepEqual(p.investments, {})
@@ -93,7 +103,7 @@ const thresholds = {
   阿妮塔发射中心: ['阿妮塔发射中心', { 航天半导体: 320, 太阳电池阵: 160, 蜂窝防热烧蚀材料: 80, 高导热陶瓷: 40 }],
 }
 
-test('新档与刚入坑只锁定 53 项个人投资商品和 1 项任务商品，毕业预设全开', () => {
+test('新档、刚入坑和中档只锁定 53 项个人投资商品和 1 项任务商品，毕业预设全开', () => {
   const locked = {}
   for (const [city, [master, goods]] of Object.entries(thresholds)) {
     assert.equal(tradeCityMaster[city], master, city)
@@ -107,7 +117,7 @@ test('新档与刚入坑只锁定 53 项个人投资商品和 1 项任务商品�
   assert.equal(Object.keys(locked).length, 53)
   // HomeGoodsQuotationFactory 84707788 需要任务 81003448。石油的增产任务不限制购买。
   locked['塔图站/全合成基础油'] = false
-  for (const p of [createTradeProfile(), beginner, graduate]) {
+  for (const p of [createTradeProfile(), beginner, regular, graduate]) {
     assert.equal(p.allUnlocked, p === graduate)
     assert.deepEqual(p.unlocked, {})
     for (const city of tradeCities) {
@@ -119,7 +129,7 @@ test('新档与刚入坑只锁定 53 项个人投资商品和 1 项任务商品�
   }
 })
 
-test('两份预设都能通过 QQ 指令无损回读，按基础报价只从已开放的城市和商品中选货', () => {
+test('三份预设都能通过 QQ 指令无损回读，按基础报价只从已开放的城市和商品中选货', () => {
   const quotes = values => Object.fromEntries(Object.entries(values || {}).filter(([, price]) => price > 0)
     .map(([city, price]) => [city, { price }]))
   const prices = Object.fromEntries(products_default.map(p => [p.name, { buy: quotes(p.buyPrices), sell: quotes(p.sellPrices) }]))

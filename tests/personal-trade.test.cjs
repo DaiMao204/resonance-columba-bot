@@ -15,7 +15,7 @@ const source = buildSync({
 }).outputFiles[0].text
 const bundle = { exports: {} }
 new Function('require', 'module', 'exports', source)(require, bundle, bundle.exports)
-const { products_default, registerPersonalTrade, isPersonalTradeMessage, tradePresets, encodeTradeCode } = bundle.exports
+const { products_default, registerPersonalTrade, isPersonalTradeMessage, shortDetailDenial, tradePresets, encodeTradeCode } = bundle.exports
 
 const pricesOf = obj => Object.fromEntries(Object.entries(obj || {}).filter(([, n]) => n > 0).map(([city, price]) => [city, { price }]))
 const baseline = Object.fromEntries(products_default.map(p => [p.name, { buy: pricesOf(p.buyPrices), sell: pricesOf(p.sellPrices) }]))
@@ -31,7 +31,7 @@ async function setup(t, useDatabase = true, editorUrl) {
     prices: () => state.prices,
     output: text => state.prices ? (state.stale ? '缓存行情 ' : '') + text : '尚未就绪',
     steam: s => s.channelId === groups.steam,
-    short: s => s.channelId === groups.short,
+    short: s => s.channelId === groups.short && s.userId !== players.alice,
   })
   await ctx.start()
   t.after(() => ctx.stop())
@@ -191,10 +191,26 @@ test('个人行情按档案给出第一名和逐档排行，不显示货物', as
   const quoted = await send('我的行情', 'alice', 'group', 'onebot', '123456')
   assert.match(quoted, /^<quote id="123456"\/>/)
   assert.ok(quoted.endsWith(top))
-  const compact = '自身' + lines[3].replace('路线 综合参考利润', '')
-  for (const cmd of ['我的行情', '我的详细行情']) {
-    assert.equal(await send(cmd, 'alice', 'short', 'onebot', '123456'), compact)
-  }
+})
+
+test('极简群先核对授权，再拒绝个人详细行情，管理员代查沿用公共行情的例外', async t => {
+  const { send, rows } = await setup(t)
+  const detail = () => send('我的详细行情', 'bob', 'short', 'onebot', '123456')
+  assert.match(await detail(), /没开通/)
+  await send('跑商授权 ' + players.bob, 'alice', 'short')
+  assert.equal(await detail(), shortDetailDenial())
+  assert.deepEqual(await rows(), [])
+  await send('跑商设置 仓600 全城10 7港20 3书 贸易60', 'bob')
+  const before = await rows()
+  const normal = await send('我的详细行情', 'bob')
+  const top = (await send('我的行情', 'bob')).split('\n\n')[1]
+  assert.equal(await send('我的行情', 'bob', 'short', 'onebot', '123456'), '自身' + top.replace('路线 综合参考利润', ''))
+  assert.equal(await detail(), shortDetailDenial())
+  assert.equal(await send('我的详细行情 7港 0书', 'bob', 'short'), shortDetailDenial())
+  assert.match(await send('@' + players.alice + ' 我的详细行情', 'bob', 'short'), /只有跑商管理员/)
+  assert.match(normal, /^自身综合利润往返跑商行情 /)
+  assert.equal(await send('@' + players.bob + ' 我的详细行情', 'alice', 'short'), normal)
+  assert.deepEqual(await rows(), before)
 })
 
 test('query filters are temporary, no-haggle, short mode, Steam isolation and group allowlist', async t => {
@@ -205,7 +221,7 @@ test('query filters are temporary, no-haggle, short mode, Steam isolation and gr
   assert.match(text, /^自身综合利润往返跑商行情 不抬砍 声望0 零共振 600货仓\n0书路线 综合参考利润 \d+ 0\+0 不抬砍 七号自由港 往返 \S+$/)
   assert.equal((await send('我的行情 7港 0书')).split('\n\n')[1], text.split('\n')[1])
   assert.match(await send('跑商设置 仓900', 'alice', 'steam'), /仅支持官服/)
-  assert.doesNotMatch(await send('我的详细行情', 'alice', 'short'), /去程|备选/)
+  assert.equal(await send('我的详细行情 7港 0书', 'alice', 'short'), text)
   assert.deepEqual(await rows(), before)
   assert.equal(isPersonalTradeMessage('跑商设置 仓100'), true)
   assert.equal(isPersonalTradeMessage('聊一聊我的行情'), false)

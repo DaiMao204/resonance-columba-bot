@@ -390,19 +390,26 @@ if (executablePath) test('快速预设即点即用，支持切换、撤销、手
     assert.equal(await page.$eval('#globalBonus', node => node.value), '25')
     assert.ok(await page.$eval('#globalBonus', node => !!node.closest('details').querySelector('#station')))
     const middle = '[data-preset="regular"]'
-    assert.ok(await page.$eval(middle, n => n.disabled && !n.onclick && !n.querySelector('small').textContent))
-    await page.click(middle)
-    assert.deepEqual(await exported(), original)
+    assert.equal(await page.$eval(middle, n => n.querySelector('small').textContent), '600 仓 · 10 站')
     assert.equal(await page.$('#presets [aria-pressed=true]'), null)
     for (const [name, preset] of Object.entries(tradePresets)) {
       await page.click('[data-preset="' + name + '"]')
       assert.equal(await page.$eval('#presets [aria-pressed=true]', n => n.dataset.preset), name)
       assert.equal(await page.$eval('#presets p:not([hidden])', n => n.dataset.for), name)
+      assert.equal(await page.$eval('#books', n => n.textContent), preset.maxRestock + ' 本')
+      assert.equal(await page.$eval('#countCities', n => n.textContent), (20 - preset.excluded.length) + ' / 20')
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert.deepEqual(await exported(), preset)
     }
     await page.click('#undoPreset')
     assert.deepEqual(await exported(), original)
+    await page.click(middle)
+    await page.$eval('#tradeLevel', n => {
+      n.value = '44'
+      n.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    assert.deepEqual(await exported(), { ...tradePresets.regular, tradeLevel: 44 })
+    await page.goto(tradeProfileLink(base + '?mid', original))
     assert.match(await page.$eval('#notice', n => n.textContent), /已载入/)
     assert.equal(await page.$('#presets [aria-pressed=true]'), null)
     await page.click('[data-preset=graduate]')

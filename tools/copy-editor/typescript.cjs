@@ -12,6 +12,7 @@ const scenarios = {
   setupMessage: '首次建档与配置说明', summary: '档案摘要', profilePage: '查看档案与翻页',
   routeLine: '往返议价方式', formatEstimate: '保存档案后试算', query: '个人行情 · 查询结果',
   formatPlan: '我的行情', marketTitle: '我的详细行情 · 标题', marketHaggle: '个人行情 · 抬砍方式',
+  shortDetailDenial: '极简群 · 详细行情和我的详细行情不可用',
   handle: '个人指令处理', registerPersonalTrade: '个人指令异常',
   tradeDenial: '玩家没有使用权限', instructions: '管理员指令帮助', listGrants: '群授权名单与翻页',
   registerTradeAccess: '管理群内授权', menu: '帮助目录', tradeHelp: '查找帮助主题',
@@ -152,7 +153,7 @@ function template(node, sf) {
 
 const replyFunctions = {
   '行情回复': ['setupMessage', 'summary', 'profilePage', 'routeLine', 'formatEstimate', 'formatPlan',
-    'marketTitle', 'marketHaggle', 'query', 'handle', 'registerPersonalTrade'],
+    'marketTitle', 'marketHaggle', 'shortDetailDenial', 'query', 'handle', 'registerPersonalTrade'],
   '跑商权限': ['tradeDenial', 'instructions', 'listGrants', 'registerTradeAccess'],
   '跑商配置帮助': ['menu', 'tradeHelp'],
   '指令提示': ['formatTradeList'],

@@ -172,6 +172,10 @@ function marketHaggle(route: PersonalRoute) {
   return '去程' + go + ' 回程' + back
 }
 
+export function shortDetailDenial() {
+  return '为维护本群聊天环境不支持本指令\n如有需要请加入以下群聊:\n行情查询群:957035373\n行情通知群:756406126'
+}
+
 function formatPlan(plan: ReturnType<typeof planPersonalRoutes>, p: TradeProfile, detail: boolean, short: boolean) {
   const best = plan.routes[0]
   const line = (route: PersonalRoute) => formatRoundTripLine({
@@ -223,6 +227,8 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
     const db = database
     const denial = await tradeDenial(session, db)
     if (denial) return denial
+    const short = market.short(session)
+    if (short && command === '我的详细行情') return shortDetailDenial()
     const target = uid !== session.userId ? uid : undefined
     const prefix = target ? '@' + target + ' ' : ''
     // 共享的帮助、列表和报错里，示例指令独占一行或写在「」中。只改示例，保留原始档案码和行情。
@@ -235,7 +241,6 @@ export function registerPersonalTrade(ctx: Context, market: Market) {
       return '个人路线目前仅支持官服普通双城。查 Steam 行情发「当前行情」。'
     }
     const groupOnly = !isTradeOwner(session)
-    const short = market.short(session)
     if (command === '跑商配置' && !target && (!editor || !db)) return setupMessage(editor, short, false, groupOnly)
     if (helpCommands.includes(command)) return tradeHelp(args, short, editor, groupOnly)
     if (edits.includes(command) && !args) return examples(tradeHelpFor(command, short, groupOnly))

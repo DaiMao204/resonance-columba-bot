@@ -21,6 +21,7 @@ test('TypeScript copy covers the eight help topics, account errors, permissions 
   assert.ok(help.some(row => row.title === '帮助目录' && row.text.includes('跑商帮助 商品解锁')))
   assert.ok(replies.some(row => row.title === '保存档案后试算' && /{仓容}.*{路线}/.test(row.text)))
   assert.ok(replies.some(row => row.text.includes('{利润}') && row.text.includes('{综合指数}')))
+  assert.ok(replies.some(row => row.title === '极简群 · 详细行情和我的详细行情不可用' && row.text.includes('不支持本指令')))
   assert.ok(permissions.some(row => row.text.includes('{群号}')))
   assert.ok(commands.some(row => row.text.includes('{投资等级}') && row.text.includes('{实测货量}')))
   assert.ok(code.some(row => row.text.includes('{最小值}') && row.text.includes('{最大值}')))

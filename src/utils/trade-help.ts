@@ -84,7 +84,9 @@ const topics = [
     title: '查行情',
     aliases: ['查询', '路线', '行情', '详细行情', '起点', '我的行情', '我的详细行情'],
     lines: [
-      '发「我的行情」看第一名，发「我的详细行情」看不同用书数各跑哪条路线。',
+      (_groupOnly: boolean, short: boolean) => short
+        ? '本群不支持「我的详细行情」，发「我的行情」看第一名。'
+        : '发「我的行情」看第一名，发「我的详细行情」看不同用书数各跑哪条路线。',
       '我的行情 7港 0书',
       '这次从七号自由港出发，不用书，不改档案。',
       '「最多砍3次」指一共试 3 次，失败也占次数。提前砍到目标就停，不用补满。',
@@ -140,7 +142,7 @@ export function tradeHelp(args = '', short = false, editor?: string, groupOnly =
   return [
     '跑商配置帮助 ' + (i + 1) + ' · ' + topic.title,
     ...(editor && (topic.formTip || topic.formNote) ? [editor] : []),
-    ...topic.lines.map(line => typeof line === 'function' ? line(groupOnly) : line),
+    ...topic.lines.map(line => typeof line === 'function' ? line(groupOnly, short) : line),
     ...(editor && topic.formTip ? [topic.formTip(groupOnly)] : []),
     ...(note ? [note] : []),
     '发「跑商配置帮助」返回目录。',

@@ -59,6 +59,8 @@ test('按页码、主题或指令检索同一页，极简群也能查询每个�
   assert.equal(tradeHelp('跑商檔案'), tradeHelp('8'))
   assert.match(tradeHelp('6'), /跑商排除 海角 汇流塔[\s\S]*跑商排除 恢复海角/)
   assert.match(tradeHelp('7'), /我的详细行情[\s\S]*我的行情 7港 0书/)
+  assert.match(tradeHelp('7', true), /本群不支持「我的详细行情」，发「我的行情」看第一名/)
+  assert.doesNotMatch(tradeHelp('7', true), /发「我的详细行情」/)
   assert.equal(tradeHelp('跑商投资 修格里 发动机3'), tradeHelp('5'))
 })
 

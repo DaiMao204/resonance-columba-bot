@@ -48,8 +48,6 @@ details>div{padding:0 20px 20px}
 #undoPreset{padding:3px 8px;font-size:13px}
 .presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
 .presets button{position:relative;padding:14px 3px 11px;font-size:16px;line-height:1.45;border-radius:10px}
-.presets button:disabled{color:#768480;background:#f6f8f7;border-color:var(--line);cursor:default}
-.presets button:disabled small{min-height:1.45em}
 .presets svg{display:block;margin:0 auto 5px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 .presets small{display:block;margin-top:3px;font-weight:400;font-size:13px}
 .presets button[aria-pressed=true]{background:var(--pale);border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
@@ -119,7 +117,7 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6C12 9 15 5 22 4c0 6-3 10-10 10ZM12 17C5 17 2 14 2 8c6 0 10 3 10 9ZM6 21h12"/></svg>
         刚入坑<small></small>
       </button>
-      <button type="button" data-preset="regular" disabled>
+      <button type="button" data-preset="regular" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="16" rx="4"/><path d="M4 6h16M4 12h16M12 6v6M8 15h.5M15.5 15h.5M8 18l-4 4M16 18l4 4M7 21h10"/></svg>
         玩了一段时间<small></small>
       </button>
@@ -130,8 +128,9 @@ textarea{resize:vertical;word-break:break-all;line-height:1.35;font-family:monos
     </div>
     <div role="status">
       <p data-for="">选一档填入表单，再按自己的账号调整。机器人里的档案不会变。</p>
-      <p data-for="beginner" hidden>主线 1-10 后，先跑修格里城、七号自由港和曼德矿场。贸易 1 级，声望 0 级，乘员全0振，不用书，只买常驻商品。</p>
-      <p data-for="graduate" hidden>沿用「当前行情」的默认配置。站点和商品全开，满声望、满共振，不计交易品投资加成。</p>
+      <p data-for="beginner" hidden>主线 1-10 后，先跑修格里城、七号自由港和曼德矿场。贸易 1 级，声望 0 级，乘员全0振，往返最多用 3 本书，只买常驻商品。</p>
+      <p data-for="regular" hidden>贸易 40 级，声望 10 级，往返最多用 6 本书。先按常驻商品计算，再按自己的账号补上乘员共振、商品解锁和投资。</p>
+      <p data-for="graduate" hidden>贸易 80 级，满声望、满共振，站点和商品全开，往返最多用 6 本书。未计入投资加成。</p>
     </div>
   </section>
   <section>

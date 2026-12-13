@@ -222,3 +222,13 @@ Maa 扫描时武林源未开放，不会让它在以后的行情中一直被排�
 2. 在插件目录运行 `node --test tests/*.test.cjs` 做离线回归。要一起测试手机版面，先把 `TRADE_EDITOR_BROWSER` 设为本机 Chromium 或 Chrome 的可执行文件路径。
 3. 在 Koishi 宿主根目录运行 `yarn build resonance-columba-bot` 构建插件。
 4. 更新默认填表页面时，把生成的 `tools/trade-profile.html` 同步到 Deck Builder 仓库的 `public/cn/trade-profile.html`。科伦巴 ID 下载需要把 `tools/trade-profile/columba-api.ts` 同步为同一站点的 `app/api/columba-profile/route.ts`，两者一起构建部署。接口只接受 `POST` 请求体里的单个 `id`，只向科伦巴发起 `get`。自行托管时请使用 HTTPS 并关闭请求体日志。纯静态站可以用「本地配置」导入。
+
+### 发布插件
+
+插件用 [GitHub Actions](https://github.com/DaiMao204/resonance-columba-bot/actions/workflows/publish.yml) 和 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)。发布环境名为 `npm`，工作流文件为 `publish.yml`。无需本地登录 npm，也无需配置长期令牌。
+
+1. 在插件仓库运行 `npm version patch --no-git-tag-version --ignore-scripts --workspaces=false`，核对 `package.json` 和 `package-lock.json` 的版本号。指定版本时把 `patch` 换成完整版本号。
+2. 检查待发布的改动。将版本变更一起提交，标题写成 `release: vX.Y.Z`，把 `X.Y.Z` 换成新版本号。将这个提交作为最新提交推到 `main` 即可触发发布。普通提交不会发布。
+3. 在 Actions 查看构建、测试、npm 下载校验和 npmmirror 同步结果。镜像延迟时可以[手动刷新](https://npmmirror.com/sync/koishi-plugin-resonance-columba-bot)，无需再发一版。
+
+手动运行时选 `main`，版本框留空只验证构建和 npm 身份。若版本已经提交但尚未发布，可以输入与 `package.json` 一致的完整版本号进行发布。重试前先在 npm 核对该版本是否已经上线。

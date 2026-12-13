@@ -1,0 +1,193 @@
+name: npm 发布
+run-name: npm · ${{ inputs.version || github.event.head_commit.message || '验证发布配置' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 填写 package.json 中的完整版本号进行发布。留空只验证构建和 npm 身份。
+        required: false
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/publish.yml
+      - .github/scripts/release.cjs
+
+permissions: {}
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'DaiMao204/resonance-columba-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      checksum: ${{ steps.pack.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.17.0'
+          package-manager-cache: false
+      - name: 核对包名和版本
+        id: plan
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: node .github/scripts/release.cjs plan
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: npm run build
+      - name: 运行全部测试（含 Chrome）
+        run: |
+          export TRADE_EDITOR_BROWSER="$(command -v google-chrome)"
+          "$TRADE_EDITOR_BROWSER" --version
+          npm test
+      - name: 打包并核对内容
+        id: pack
+        run: node .github/scripts/release.cjs pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball
+          path: plugin.tgz
+          if-no-files-found: error
+          retention-days: 3
+
+  registry:
+    needs: build
+    name: ${{ needs.build.outputs.publish == 'true' && '发布到 npm' || '验证 npm 可信发布（不会发布）' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      PACKAGE: koishi-plugin-resonance-columba-bot
+      VERSION: ${{ needs.build.outputs.version }}
+      CHECKSUM: ${{ needs.build.outputs.checksum }}
+    steps:
+      # 这里不检出源码、不安装插件依赖，只接收上一任务已测试的包。
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball
+      - name: 核对构建产物
+        run: |
+          echo "$CHECKSUM  plugin.tgz" | sha512sum --check
+          npm --version
+      - name: 仅验证 GitHub 与 npm 的身份绑定
+        if: needs.build.outputs.publish == 'false'
+        run: |
+          node --input-type=module <<'JS'
+          const env = process.env
+          const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          url.searchParams.set('audience', 'npm:registry.npmjs.org')
+          const jwt = await fetch(url, {
+            headers: { Authorization: 'Bearer ' + env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            redirect: 'error',
+          })
+          if (!jwt.ok) throw Error('GitHub OIDC HTTP ' + jwt.status)
+          const { value } = await jwt.json()
+          const exchange = await fetch('https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/' + env.PACKAGE, {
+            method: 'POST', headers: { Authorization: 'Bearer ' + value }, redirect: 'error',
+          })
+          if (!exchange.ok) throw Error('npm OIDC HTTP ' + exchange.status + '，请核对可信发布的仓库、文件名和环境名')
+          await exchange.body?.cancel()
+          console.log('npm 已接受此工作流的身份。此次只验证，不发布。')
+          JS
+      - name: 发布已测试的安装包
+        if: needs.build.outputs.publish == 'true'
+        run: npm publish ./plugin.tgz --ignore-scripts --access public --registry https://registry.npmjs.org/
+      - name: 等待 latest 生效并校验下载
+        if: needs.build.outputs.publish == 'true'
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto'
+          import { setTimeout as sleep } from 'node:timers/promises'
+          const { PACKAGE, VERSION, CHECKSUM } = process.env
+          const base = 'https://registry.npmjs.org/' + PACKAGE
+          const get = url => fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' })
+          const end = Date.now() + 12 * 60_000
+          while (Date.now() < end) {
+            try {
+              const res = await get(base + '/latest?check=' + Date.now())
+              if (res.ok && (await res.json()).version === VERSION) {
+                const tgz = await get(base + '/-/' + PACKAGE + '-' + VERSION + '.tgz')
+                if (tgz.ok) {
+                  const hash = createHash('sha512').update(Buffer.from(await tgz.arrayBuffer())).digest('hex')
+                  if (hash !== CHECKSUM) {
+                    console.error('npm 安装包校验失败')
+                    process.exit(1)
+                  }
+                  console.log(PACKAGE + '@' + VERSION + ' 已上线，SHA-512 一致。')
+                  process.exit(0)
+                }
+              }
+            } catch (err) { console.warn(err.message) }
+            await sleep(20000)
+          }
+          throw Error('npm 已受理，公开下载尚未验证。请先核对仓库，勿重复发布。')
+          JS
+
+  mirror:
+    name: 同步 Koishi 常用的 npmmirror 镜像
+    needs: [build, registry]
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {}
+    env:
+      PACKAGE: koishi-plugin-resonance-columba-bot
+      VERSION: ${{ needs.build.outputs.version }}
+      CHECKSUM: ${{ needs.build.outputs.checksum }}
+    steps:
+      - name: 刷新镜像，检查 Yarn 版本列表和安装包
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto'
+          import { setTimeout as sleep } from 'node:timers/promises'
+          const { PACKAGE, VERSION, CHECKSUM } = process.env
+          const registry = 'https://registry.npmmirror.com/'
+          const request = (path, options) => fetch(registry + path, { signal: AbortSignal.timeout(15000), ...options })
+          try {
+            const sync = await request('-/package/' + PACKAGE + '/syncs', {
+              method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"skipDependencies":true}',
+            })
+            console.log('镜像同步请求 HTTP ' + sync.status)
+          } catch (err) { console.warn(err.message) }
+          const end = Date.now() + 4 * 60_000
+          while (Date.now() < end) {
+            try {
+              const res = await request(PACKAGE, { headers: { Accept: 'application/vnd.npm.install-v1+json' } })
+              if (res.ok && (await res.json()).versions?.[VERSION]) {
+                const tgz = await request(PACKAGE + '/-/' + PACKAGE + '-' + VERSION + '.tgz')
+                if (tgz.ok) {
+                  const hash = createHash('sha512').update(Buffer.from(await tgz.arrayBuffer())).digest('hex')
+                  if (hash !== CHECKSUM) {
+                    console.error('npm 已上线，但镜像包校验失败。请检查镜像，不要重新发布。')
+                    process.exit(1)
+                  }
+                  console.log('npmmirror 已提供 ' + VERSION + '，安装包与 npm 一致。')
+                  process.exit(0)
+                }
+              }
+            } catch (err) { console.warn(err.message) }
+            await sleep(15000)
+          }
+          console.log('::warning::npm 已上线，镜像暂未确认。可稍后重试安装或使用 npm 官方源，无需重新发布。')
+          JS
